@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   UserPlus,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_CLASSES } from '../constants/rubricDefaults';
 import { registerUserProfile } from '../services/firestoreService';
@@ -19,6 +20,7 @@ interface AuthPortalProps {
   authLoading: boolean;
   authError: string;
   onGoogleLogin: () => Promise<FirebaseUser | null>;
+  onDemoLogin: (role: 'admin' | 'guru' | 'orangtua') => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -29,6 +31,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   authLoading,
   authError,
   onGoogleLogin,
+  onDemoLogin,
   onLogout,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -142,7 +145,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                 <span className="font-medium text-slate-900 text-right">{userProfile.fullName}</span>
               </div>
               <div className="flex justify-between gap-4">
-                <span className="text-slate-500">Email Google</span>
+                <span className="text-slate-500">Email Akun</span>
                 <span className="font-mono text-xs text-slate-700 text-right">{userProfile.email}</span>
               </div>
               <div className="flex justify-between gap-4">
@@ -405,33 +408,49 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Masuk ke Portal Kebopkrian</h2>
                     <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                      Gunakan akun Google terdaftar untuk mengakses dasbor Guru Kelas, Orang Tua/Wali, atau Admin Sekolah.
+                      Gunakan akun Google terdaftar atau masuk cepat mode demo untuk menguji dasbor Admin, Guru, atau Orang Tua.
                     </p>
                   </div>
 
-                  <div className="space-y-3 text-xs text-slate-600 border-t border-b border-slate-200 py-4">
-                    <div className="flex items-start gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-[#1B365D] shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-slate-900">Orang Tua / Wali:</strong> Mengisi ceklis harian di rumah dan memantau perkembangan anaknya sendiri.
-                      </span>
+                  {/* Quick Demo Access Bar (Bypasses auth/unauthorized-domain instantly) */}
+                  <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                      <Zap className="w-4 h-4 text-amber-700" />
+                      <span>Akses Cepat Mode Demo (Bypass Domain Auth)</span>
                     </div>
-                    <div className="flex items-start gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-[#1B365D] shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-slate-900">Guru Kelas:</strong> Mengisi ceklis harian sekolah dan memantau siswa di kelas yang diampu secara real-time.
-                      </span>
-                    </div>
-                    <div className="flex items-start gap-2.5">
-                      <ShieldCheck className="w-4 h-4 text-[#1B365D] shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="text-slate-900">Admin Sekolah:</strong> Verifikasi pengguna baru, edit data pengguna/kelas, kelola rubrik, dan pantau aktivitas real-time.
-                      </span>
+                    <p className="text-xs text-amber-800 leading-relaxed">
+                      Jika terjadi galat <code className="font-mono bg-amber-100 px-1 py-0.5 rounded">auth/unauthorized-domain</code> pada pratinjau, klik salah satu peran di bawah untuk langsung mencoba aplikasi secara penuh:
+                    </p>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onDemoLogin('admin')}
+                        disabled={authLoading}
+                        className="py-2 px-2 bg-white border border-amber-300 text-xs font-semibold text-amber-900 rounded-lg hover:bg-amber-100 transition-colors text-center disabled:opacity-50"
+                      >
+                        Demo Admin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDemoLogin('guru')}
+                        disabled={authLoading}
+                        className="py-2 px-2 bg-white border border-amber-300 text-xs font-semibold text-amber-900 rounded-lg hover:bg-amber-100 transition-colors text-center disabled:opacity-50"
+                      >
+                        Demo Guru (3A)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDemoLogin('orangtua')}
+                        disabled={authLoading}
+                        className="py-2 px-2 bg-white border border-amber-300 text-xs font-semibold text-amber-900 rounded-lg hover:bg-amber-100 transition-colors text-center disabled:opacity-50"
+                      >
+                        Demo Ortu (3A)
+                      </button>
                     </div>
                   </div>
 
                   {authError && (
-                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 leading-relaxed">
                       {authError}
                     </div>
                   )}
