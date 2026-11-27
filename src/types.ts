@@ -1,0 +1,147 @@
+import { Timestamp } from 'firebase/firestore';
+
+export type UserRole = 'pending' | 'orangtua' | 'guru' | 'admin';
+export type RequestedRole = 'orangtua' | 'guru' | 'admin';
+export type VerificationStatus = 'pending' | 'verified' | 'rejected';
+export type ActivitySeverity = 'info' | 'warning' | 'violation';
+
+export const VALIDATION_LIMITS = {
+  ID_MAX: 128,
+  ID_PATTERN: /^[a-zA-Z0-9_\-]+$/,
+  DATE_PATTERN: /^\d{4}-\d{2}-\d{2}$/,
+  EMAIL_MAX: 120,
+  NAME_MAX: 120,
+  CLASS_ID_MAX: 20,
+  STUDENT_NUM_MAX: 30,
+  RELATIONSHIP_MAX: 40,
+  NIP_MAX: 40,
+  REASON_MAX: 300,
+  NOTE_MAX: 300,
+  REFLECTION_MAX: 1000,
+  ADMIN_NOTE_MAX: 500,
+  SUMMARY_MAX: 400,
+  RUBRIC_TITLE_MAX: 150,
+  RUBRIC_SUBTITLE_MAX: 200,
+} as const;
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  requestedRole: RequestedRole;
+  status: VerificationStatus;
+  assignedClasses: string[];
+  requestedClass: string;
+  requestedStudentName: string;
+  relationship: string;
+  nipOrId: string;
+  rejectionReason: string;
+  verifiedBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface ClassRoom {
+  id: string;
+  name: string;
+  grade: number;
+  teacherUids: string[];
+  teacherNames: string[];
+  updatedAt: Timestamp | null;
+}
+
+export interface Student {
+  id: string;
+  studentName: string;
+  studentNumber: string;
+  classId: string;
+  parentUid: string;
+  parentName: string;
+  relationship: string;
+  teacherUids: string[];
+  active: boolean;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface RubricIndicator {
+  id: string;
+  order: number;
+  valueName: string;
+  description: string;
+  homeContext: string;
+  schoolContext: string;
+}
+
+export interface RubricCategory {
+  minPct: number;
+  maxPct: number;
+  label: string;
+  description: string;
+}
+
+export interface RubricConfig {
+  title: string;
+  subtitle: string;
+  instructions: string[];
+  reflectionPrompts: string[];
+  indicators: RubricIndicator[];
+  categories: RubricCategory[];
+  updatedBy: string;
+  updatedAt: Timestamp | null;
+}
+
+export interface DailyAssessment {
+  id?: string;
+  studentId: string;
+  studentName: string;
+  parentUid: string;
+  parentName: string;
+  classId: string;
+  teacherUids: string[];
+  date: string;
+  weekNumber: number;
+  parentChecks: Record<string, boolean>;
+  parentNotes: Record<string, string>;
+  teacherChecks: Record<string, boolean>;
+  teacherNotes: Record<string, string>;
+  integrityFlag: boolean;
+  adminNote: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface WeeklyReflection {
+  id?: string;
+  studentId: string;
+  studentName: string;
+  parentUid: string;
+  parentName: string;
+  classId: string;
+  teacherUids: string[];
+  weekNumber: number;
+  goodBehavior: string;
+  needsGuidance: string;
+  appreciation: string;
+  parentSignatureDate: string;
+  teacherFeedback: string;
+  integrityFlag: boolean;
+  adminNote: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface ActivityLog {
+  id?: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: UserRole;
+  actorClass: string;
+  actionType: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  severity: ActivitySeverity;
+  createdAt: Timestamp | null;
+}

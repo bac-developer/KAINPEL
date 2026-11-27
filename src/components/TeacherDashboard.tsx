@@ -1,0 +1,338 @@
+import React, { useMemo, useState } from 'react';
+import { Calendar, CheckCircle2, Search, Users } from 'lucide-react';
+import {
+  computeChecklistSummary,
+  getIsoWeekNumber,
+  getTodayIsoDate,
+} from '../constants/rubricDefaults';
+import {
+  DailyAssessment,
+  RubricConfig,
+  Student,
+  UserProfile,
+  WeeklyReflection,
+} from '../types';
+import { ChecklistTable } from './ChecklistTable';
+
+interface TeacherDashboardProps {
+  profile: UserProfile;
+  students: Student[];
+  assessments: DailyAssessment[];
+  reflections: WeeklyReflection[];
+  rubric: RubricConfig;
+}
+
+export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
+  profile,
+  students,
+  assessments,
+  reflections,
+  rubric,
+}) => {
+  const assignedClasses = useMemo(() => {
+    if (profile.assignedClasses.length > 0) return profile.assignedClasses;
+    return Array.from(new Set(students.map((s) => s.classId))).sort();
+  }, [profile.assignedClasses, students]);
+
+  const [selectedClass, setSelectedClass] = useState<string>(assignedClasses[0] || '');
+  const [selectedDate, setSelectedDate] = useState<string>(getTodayIsoDate());
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+
+  const classStudents = useMemo(() => {
+    const activeCls = selectedClass || assignedClasses[0] || '';
+    return students
+      .filter((s) => s.classId === activeCls)
+      .filter((s) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        return (
+          s.studentName.toLowerCase().includes(q) ||
+          s.parentName.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.studentName.localeCompare(b.studentName));
+  }, [students, selectedClass, assignedClasses, searchQuery]);
+
+  const activeStudent = useMemo(() => {
+    return (
+      classStudents.find((s) => s.id === selectedStudentId) ||
+      classStudents[0] ||
+      null
+    );
+  }, [classStudents, selectedStudentId]);
+
+  const currentWeek = getIsoWeekNumber(selectedDate);
+
+  const activeAssessment = useMemo(() => {
+    if (!activeStudent) return undefined;
+    return assessments.find(
+      (a) => a.studentId === activeStudent.id && a.date === selectedDate
+    );
+  }, [assessments, activeStudent, selectedDate]);
+
+  const activeWeekAssessments = useMemo(() => {
+    if (!activeStudent) return [];
+    return assessments.filter(
+      (a) => a.studentId === activeStudent.id && a.weekNumber === currentWeek
+    );
+  }, [assessments, activeStudent, currentWeek]);
+
+  const activeReflection = useMemo(() => {
+    if (!activeStudent) return undefined;
+    return reflections.find(
+      (r) => r.studentId === activeStudent.id && r.weekNumber === currentWeek
+    );
+  }, [reflections, activeStudent, currentWeek]);
+
+  // Class daily statistics
+  const classStats = useMemo(() => {
+    const total = classStudents.length;
+    let parentDoneCount = 0;
+    let teacherDoneCount = 0;
+    let totalPctSum = 0;
+
+    for (const s of classStudents) {
+      const a = assessments.find((item) => item.studentId === s.id && item.date === selectedDate);
+      const pCount = a
+        ? rubric.indicators.filter((ind) => Boolean(a.parentChecks?.[ind.id])).length
+        : 0;
+      const tCount = a
+        ? rubric.indicators.filter((ind) => Boolean(a.teacherChecks?.[ind.id])).length
+        : 0;
+      if (pCount > 0) parentDoneCount++;
+      if (tCount > 0) teacherDoneCount++;
+      totalPctSum +=
+        rubric.indicators.length > 0 ? (tCount / rubric.indicators.length) * 100 : 0;
+    }
+
+    return {
+      total,
+      parentDoneCount,
+      teacherDoneCount,
+      avgTeacherPct: total > 0 ? Math.round(totalPctSum / total) : 0,
+    };
+  }, [classStudents, assessments, selectedDate, rubric.indicators]);
+
+  if (assignedClasses.length === 0) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-10 text-center max-w-2xl mx-auto mt-8">
+        <Users className="w-8 h-8 text-slate-400 mx-auto mb-3" />
+        <h2 className="text-lg font-bold text-slate-900">Belum Ada Kelas Ditugaskan</h2>
+        <p className="text-sm text-slate-600 mt-1.5">
+          Akun Guru Anda belum memiliki penugasan kelas. Hubungi Admin Sekolah untuk menetapkan kelas yang Anda ampu.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Top Toolbar: Class Selection & Date */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span>Dasbor Guru Kelas</span>
+            <span aria-hidden="true">·</span>
+            <span>{profile.fullName}</span>
+            <span aria-hidden="true">·</span>
+            <span>Data Terisolasi Berdasarkan Kelas Terhubung</span>
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">
+            Pemantauan Siswa Kelas {selectedClass || assignedClasses[0]}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Class Segmented Selector */}
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            {assignedClasses.map((cls) => {
+              const isActive = (selectedClass || assignedClasses[0]) === cls;
+              return (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => {
+                    setSelectedClass(cls);
+                    setSelectedStudentId('');
+                  }}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Kelas {cls}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
+            <Calendar className="w-4 h-4 text-slate-500" />
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="text-sm font-mono text-slate-800 focus:outline-none tabular-nums"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Class Summary Metrics */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 no-print">
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Total Siswa Kelas {selectedClass || assignedClasses[0]}</p>
+          <p className="text-2xl font-bold font-mono text-slate-900 mt-1 tabular-nums">
+            {classStats.total}
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Orang Tua Mengisi ({selectedDate})</p>
+          <p className="text-2xl font-bold font-mono text-emerald-700 mt-1 tabular-nums">
+            {classStats.parentDoneCount} / {classStats.total}
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Guru Menilai ({selectedDate})</p>
+          <p className="text-2xl font-bold font-mono text-[#1B365D] mt-1 tabular-nums">
+            {classStats.teacherDoneCount} / {classStats.total}
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Rata-Rata Ceklis Sekolah</p>
+          <p className="text-2xl font-bold font-mono text-slate-900 mt-1 tabular-nums">
+            {classStats.avgTeacherPct}%
+          </p>
+        </div>
+      </div>
+
+      {/* Student + Parent Roster Table for Selected Class */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden no-print">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Daftar Siswa & Orang Tua — Kelas {selectedClass || assignedClasses[0]}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pilih siswa untuk mengisi ceklis harian guru dan melihat sinkronisasi laporan orang tua secara real-time.
+            </p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama siswa / orang tua..."
+              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
+            />
+          </div>
+        </div>
+
+        {classStudents.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            Belum ada siswa terdaftar di Kelas {selectedClass || assignedClasses[0]}. Siswa dan orang tua yang telah diverifikasi Admin pada kelas ini akan otomatis tampil di sini.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <th className="py-2.5 px-4">Nama Siswa</th>
+                  <th className="py-2.5 px-4">Nama Orang Tua / Wali</th>
+                  <th className="py-2.5 px-4 text-right">Ceklis Rumah ({selectedDate})</th>
+                  <th className="py-2.5 px-4 text-right">Ceklis Sekolah ({selectedDate})</th>
+                  <th className="py-2.5 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {classStudents.map((stu) => {
+                  const a = assessments.find(
+                    (item) => item.studentId === stu.id && item.date === selectedDate
+                  );
+                  const pSum = computeChecklistSummary(
+                    rubric.indicators,
+                    a?.parentChecks || {},
+                    rubric.categories
+                  );
+                  const tSum = computeChecklistSummary(
+                    rubric.indicators,
+                    a?.teacherChecks || {},
+                    rubric.categories
+                  );
+                  const isSelected = activeStudent?.id === stu.id;
+
+                  return (
+                    <tr
+                      key={stu.id}
+                      onClick={() => setSelectedStudentId(stu.id)}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        {stu.studentName}
+                        {stu.studentNumber && (
+                          <span className="ml-2 font-mono text-xs font-normal text-slate-500">
+                            #{stu.studentNumber}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">
+                        {stu.parentName} · <span className="text-xs text-slate-500">{stu.relationship}</span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
+                        <span className={pSum.checkedCount > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
+                          {pSum.checkedCount}/{pSum.total} ({pSum.percentage}%)
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
+                        <span className={tSum.checkedCount > 0 ? 'text-[#1B365D] font-semibold' : 'text-slate-400'}>
+                          {tSum.checkedCount}/{tSum.total} ({tSum.percentage}%)
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedStudentId(stu.id);
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md whitespace-nowrap ${
+                            isSelected
+                              ? 'bg-[#1B365D] text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                          {isSelected ? 'Sedang Dibuka' : 'Buka Ceklis'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Active Student Checklist */}
+      {activeStudent && (
+        <ChecklistTable
+          viewerRole="guru"
+          actorUid={profile.uid}
+          actorName={profile.fullName}
+          student={activeStudent}
+          date={selectedDate}
+          rubric={rubric}
+          assessment={activeAssessment}
+          weekAssessments={activeWeekAssessments}
+          reflection={activeReflection}
+        />
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered user profile with systematic verification status and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["pending", "orangtua", "guru", "admin"] },
+        "requestedRole": { "type": "string", "enum": ["orangtua", "guru", "admin"] },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "assignedClasses": { "type": "array", "description": "Class IDs assigned to a teacher or parent." },
+        "requestedClass": { "type": "string", "maxLength": 20 },
+        "requestedStudentName": { "type": "string", "maxLength": 120 },
+        "relationship": { "type": "string", "maxLength": 40 },
+        "nipOrId": { "type": "string", "maxLength": 40 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "fullName",
+        "role",
+        "requestedRole",
+        "status",
+        "assignedClasses",
+        "requestedClass",
+        "requestedStudentName",
+        "relationship",
+        "nipOrId",
+        "rejectionReason",
+        "verifiedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassRoom": {
+      "title": "ClassRoom",
+      "description": "School class room metadata and assigned teacher UIDs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "grade": { "type": "number" },
+        "teacherUids": { "type": "array" },
+        "teacherNames": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "grade", "teacherUids", "teacherNames", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student roster entry connecting parent UID and class teacher UIDs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "studentNumber": { "type": "string", "maxLength": 30 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "relationship": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "teacherUids": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "studentName",
+        "studentNumber",
+        "classId",
+        "parentUid",
+        "parentName",
+        "relationship",
+        "teacherUids",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RubricConfig": {
+      "title": "RubricConfig",
+      "description": "Editable Kebopkrian character rubric, indicators, and scoring categories.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "subtitle": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "instructions": { "type": "array" },
+        "reflectionPrompts": { "type": "array" },
+        "indicators": { "type": "array" },
+        "categories": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "subtitle",
+        "instructions",
+        "reflectionPrompts",
+        "indicators",
+        "categories",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "DailyAssessment": {
+      "title": "DailyAssessment",
+      "description": "Real-time synchronized daily Kebopkrian checklist assessment by parent and teacher.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherUids": { "type": "array" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "weekNumber": { "type": "number" },
+        "parentChecks": { "type": "object" },
+        "parentNotes": { "type": "object" },
+        "teacherChecks": { "type": "object" },
+        "teacherNotes": { "type": "object" },
+        "integrityFlag": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "studentId",
+        "studentName",
+        "parentUid",
+        "parentName",
+        "classId",
+        "teacherUids",
+        "date",
+        "weekNumber",
+        "parentChecks",
+        "parentNotes",
+        "teacherChecks",
+        "teacherNotes",
+        "integrityFlag",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyReflection": {
+      "title": "WeeklyReflection",
+      "description": "Weekly parent reflection and teacher guidance notes matching the official Kebopkrian sheet.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherUids": { "type": "array" },
+        "weekNumber": { "type": "number" },
+        "goodBehavior": { "type": "string", "maxLength": 1000 },
+        "needsGuidance": { "type": "string", "maxLength": 1000 },
+        "appreciation": { "type": "string", "maxLength": 1000 },
+        "parentSignatureDate": { "type": "string", "maxLength": 40 },
+        "teacherFeedback": { "type": "string", "maxLength": 1000 },
+        "integrityFlag": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "studentId",
+        "studentName",
+        "parentUid",
+        "parentName",
+        "classId",
+        "teacherUids",
+        "weekNumber",
+        "goodBehavior",
+        "needsGuidance",
+        "appreciation",
+        "parentSignatureDate",
+        "teacherFeedback",
+        "integrityFlag",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Real-time audit trail of user actions for Admin monitoring.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["pending", "orangtua", "guru", "admin"] },
+        "actorClass": { "type": "string", "maxLength": 20 },
+        "actionType": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "severity": { "type": "string", "enum": ["info", "warning", "violation"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "actorUid",
+        "actorName",
+        "actorRole",
+        "actorClass",
+        "actionType",
+        "targetType",
+        "targetId",
+        "summary",
+        "severity",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin authorization lookup documents."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User registration and verification profiles (PII isolated to owner and admin)."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoom" },
+      "description": "SD BOPKRI Gondolayu classrooms and assigned teacher UIDs."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student roster linking parent UID and class teacher UIDs."
+    },
+    "/rubric_config/{configId}": {
+      "schema": { "$ref": "#/entities/RubricConfig" },
+      "description": "Official Kebopkrian rubric indicators and grading categories managed by Admin."
+    },
+    "/daily_assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/DailyAssessment" },
+      "description": "Daily Kebopkrian checklists synchronized between parent and class teacher."
+    },
+    "/weekly_reflections/{reflectionId}": {
+      "schema": { "$ref": "#/entities/WeeklyReflection" },
+      "description": "Weekly parent reflections and teacher feedback per student."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Real-time user activity log monitored by Admin."
+    }
+  }
+}

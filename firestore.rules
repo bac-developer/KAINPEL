@@ -1,0 +1,425 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'bogotaacademiccenter@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    // Validation Helpers (Anti-Update-Gap)
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
+          'assignedClasses', 'requestedClass', 'requestedStudentName',
+          'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
+          'assignedClasses', 'requestedClass', 'requestedStudentName',
+          'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.role in ['pending', 'orangtua', 'guru', 'admin'] &&
+        data.requestedRole in ['orangtua', 'guru', 'admin'] &&
+        data.status in ['pending', 'verified', 'rejected'] &&
+        isValidStringList(data.assignedClasses, 12) &&
+        data.requestedClass is string && data.requestedClass.size() <= 20 &&
+        data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
+        data.relationship is string && data.relationship.size() <= 40 &&
+        data.nipOrId is string && data.nipOrId.size() <= 40 &&
+        data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassRoom(data) {
+      return data.keys().hasAll(['id', 'name', 'grade', 'teacherUids', 'teacherNames', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'grade', 'teacherUids', 'teacherNames', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.id.size() <= 20 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.grade is number && data.grade >= 1 && data.grade <= 6 &&
+        isValidStringList(data.teacherUids, 10) &&
+        isValidStringList(data.teacherNames, 10) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll([
+          'id', 'studentName', 'studentNumber', 'classId',
+          'parentUid', 'parentName', 'relationship', 'teacherUids',
+          'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'studentName', 'studentNumber', 'classId',
+          'parentUid', 'parentName', 'relationship', 'teacherUids',
+          'active', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120 &&
+        data.studentNumber is string && data.studentNumber.size() <= 30 &&
+        isValidId(data.classId) && data.classId.size() <= 20 &&
+        data.parentUid is string && data.parentUid.size() <= 128 &&
+        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+        data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 40 &&
+        isValidStringList(data.teacherUids, 10) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRubricConfig(data) {
+      return data.keys().hasAll([
+          'title', 'subtitle', 'instructions', 'reflectionPrompts',
+          'indicators', 'categories', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'subtitle', 'instructions', 'reflectionPrompts',
+          'indicators', 'categories', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+        data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 200 &&
+        data.instructions is list && data.instructions.size() <= 15 &&
+        data.reflectionPrompts is list && data.reflectionPrompts.size() <= 10 &&
+        data.indicators is list && data.indicators.size() >= 1 && data.indicators.size() <= 30 &&
+        data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 10 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDailyAssessment(data) {
+      return data.keys().hasAll([
+          'studentId', 'studentName', 'parentUid', 'parentName',
+          'classId', 'teacherUids', 'date', 'weekNumber',
+          'parentChecks', 'parentNotes', 'teacherChecks', 'teacherNotes',
+          'integrityFlag', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'studentId', 'studentName', 'parentUid', 'parentName',
+          'classId', 'teacherUids', 'date', 'weekNumber',
+          'parentChecks', 'parentNotes', 'teacherChecks', 'teacherNotes',
+          'integrityFlag', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.studentId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.parentUid is string && data.parentUid.size() <= 128 &&
+        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+        isValidId(data.classId) && data.classId.size() <= 20 &&
+        isValidStringList(data.teacherUids, 10) &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
+        data.parentChecks is map && data.parentChecks.size() <= 30 &&
+        data.parentNotes is map && data.parentNotes.size() <= 30 &&
+        data.teacherChecks is map && data.teacherChecks.size() <= 30 &&
+        data.teacherNotes is map && data.teacherNotes.size() <= 30 &&
+        data.integrityFlag is bool &&
+        data.adminNote is string && data.adminNote.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyReflection(data) {
+      return data.keys().hasAll([
+          'studentId', 'studentName', 'parentUid', 'parentName',
+          'classId', 'teacherUids', 'weekNumber',
+          'goodBehavior', 'needsGuidance', 'appreciation',
+          'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
+          'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'studentId', 'studentName', 'parentUid', 'parentName',
+          'classId', 'teacherUids', 'weekNumber',
+          'goodBehavior', 'needsGuidance', 'appreciation',
+          'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
+          'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.studentId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+        data.parentUid is string && data.parentUid.size() <= 128 &&
+        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+        isValidId(data.classId) && data.classId.size() <= 20 &&
+        isValidStringList(data.teacherUids, 10) &&
+        data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
+        data.goodBehavior is string && data.goodBehavior.size() <= 1000 &&
+        data.needsGuidance is string && data.needsGuidance.size() <= 1000 &&
+        data.appreciation is string && data.appreciation.size() <= 1000 &&
+        data.parentSignatureDate is string && data.parentSignatureDate.size() <= 40 &&
+        data.teacherFeedback is string && data.teacherFeedback.size() <= 1000 &&
+        data.integrityFlag is bool &&
+        data.adminNote is string && data.adminNote.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorName', 'actorRole', 'actorClass',
+          'actionType', 'targetType', 'targetId', 'summary',
+          'severity', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorRole', 'actorClass',
+          'actionType', 'targetType', 'targetId', 'summary',
+          'severity', 'createdAt'
+        ]) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.actorRole in ['pending', 'orangtua', 'guru', 'admin'] &&
+        data.actorClass is string && data.actorClass.size() <= 20 &&
+        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 50 &&
+        data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 50 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+        data.severity in ['info', 'warning', 'violation'] &&
+        data.createdAt is timestamp;
+    }
+
+    // 1. Admins Collection
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isEmailVerified() && request.auth.uid == uid));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == uid && incoming().createdAt == request.time;
+      allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // 2. Users Collection (PII Isolated to Owner & Admin)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isEmailVerified() && request.auth.uid == uid));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(uid) && isEmailVerified() && isValidUserProfile(incoming()) &&
+        incoming().uid == uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'verified') ||
+          (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '')
+        );
+      allow update: if isValidId(uid) && isEmailVerified() && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == uid &&
+            existing().status != 'verified' &&
+            incoming().role == 'pending' &&
+            incoming().status == 'pending' &&
+            incoming().requestedRole in ['orangtua', 'guru'] &&
+            incoming().assignedClasses == existing().assignedClasses &&
+            incoming().verifiedBy == existing().verifiedBy &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'requestedRole', 'requestedClass', 'requestedStudentName', 'relationship', 'nipOrId', 'status', 'rejectionReason', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // 3. Classes Collection (Non-PII school catalog)
+    match /classes/{classId} {
+      allow get: if isValidId(classId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(classId) && isAdmin() && isValidClassRoom(incoming()) && incoming().id == classId && incoming().updatedAt == request.time;
+      allow update: if isValidId(classId) && isAdmin() && isValidClassRoom(incoming()) && incoming().id == existing().id && incoming().updatedAt == request.time;
+      allow delete: if isValidId(classId) && isAdmin();
+    }
+
+    // 4. Students Collection (Isolated by Parent UID or Assigned Class Teacher UID)
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isAdmin() ||
+        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids))
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
+      );
+      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+        incoming().id == studentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    // 5. Rubric Config Collection (Admin editable form & indicators)
+    match /rubric_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(configId) && isAdmin() && isValidRubricConfig(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) && isAdmin() && isValidRubricConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // 6. Daily Assessments Collection (Real-Time Sync between Parent & Class Teacher)
+    match /daily_assessments/{assessmentId} {
+      allow get: if isValidId(assessmentId) && (
+        isAdmin() ||
+        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids))
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
+      );
+      allow create: if isValidId(assessmentId) && isEmailVerified() && isValidDailyAssessment(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+        incoming().classId == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.classId &&
+        incoming().parentUid == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentUid &&
+        incoming().teacherUids == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids &&
+        (
+          isAdmin() ||
+          (
+            get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentUid == request.auth.uid &&
+            incoming().teacherChecks.size() == 0 &&
+            incoming().teacherNotes.size() == 0 &&
+            incoming().integrityFlag == false &&
+            incoming().adminNote == ''
+          ) ||
+          (
+            request.auth.uid in get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids &&
+            incoming().parentChecks.size() == 0 &&
+            incoming().parentNotes.size() == 0 &&
+            incoming().integrityFlag == false &&
+            incoming().adminNote == ''
+          )
+        );
+      allow update: if isValidId(assessmentId) && isEmailVerified() && isValidDailyAssessment(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().date == existing().date &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().parentUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['parentChecks', 'parentNotes', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid in existing().teacherUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['teacherChecks', 'teacherNotes', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(assessmentId) && isAdmin();
+    }
+
+    // 7. Weekly Reflections Collection (Parent weekly reflection & Teacher feedback)
+    match /weekly_reflections/{reflectionId} {
+      allow get: if isValidId(reflectionId) && (
+        isAdmin() ||
+        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids))
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
+      );
+      allow create: if isValidId(reflectionId) && isEmailVerified() && isValidWeeklyReflection(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+        incoming().classId == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.classId &&
+        incoming().parentUid == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentUid &&
+        incoming().teacherUids == get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids &&
+        (
+          isAdmin() ||
+          (
+            get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentUid == request.auth.uid &&
+            incoming().teacherFeedback == '' &&
+            incoming().integrityFlag == false &&
+            incoming().adminNote == ''
+          ) ||
+          (
+            request.auth.uid in get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids &&
+            incoming().goodBehavior == '' &&
+            incoming().needsGuidance == '' &&
+            incoming().appreciation == '' &&
+            incoming().parentSignatureDate == '' &&
+            incoming().integrityFlag == false &&
+            incoming().adminNote == ''
+          )
+        );
+      allow update: if isValidId(reflectionId) && isEmailVerified() && isValidWeeklyReflection(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().weekNumber == existing().weekNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().parentUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['goodBehavior', 'needsGuidance', 'appreciation', 'parentSignatureDate', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid in existing().teacherUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['teacherFeedback', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(reflectionId) && isAdmin();
+    }
+
+    // 8. Activity Logs Collection (Real-Time User Activity Stream for Admin)
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(logId) && isEmailVerified() && isValidActivityLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (isAdmin() || incoming().severity == 'info');
+      allow update: if isValidId(logId) && isAdmin() && isValidActivityLog(incoming()) &&
+        incoming().actorUid == existing().actorUid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}

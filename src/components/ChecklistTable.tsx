@@ -1,0 +1,650 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Printer,
+  Save,
+  ShieldAlert,
+} from 'lucide-react';
+import {
+  computeChecklistSummary,
+  formatIndonesianDate,
+  getIsoWeekNumber,
+} from '../constants/rubricDefaults';
+import { saveDailyAssessment, saveWeeklyReflection } from '../services/firestoreService';
+import {
+  DailyAssessment,
+  RubricConfig,
+  Student,
+  WeeklyReflection,
+} from '../types';
+
+interface ChecklistTableProps {
+  viewerRole: 'orangtua' | 'guru' | 'admin';
+  actorUid: string;
+  actorName: string;
+  student: Student;
+  date: string;
+  rubric: RubricConfig;
+  assessment?: DailyAssessment;
+  weekAssessments: DailyAssessment[];
+  reflection?: WeeklyReflection;
+}
+
+export const ChecklistTable: React.FC<ChecklistTableProps> = ({
+  viewerRole,
+  actorUid,
+  actorName,
+  student,
+  date,
+  rubric,
+  assessment,
+  weekAssessments,
+  reflection,
+}) => {
+  const weekNumber = getIsoWeekNumber(date);
+
+  const [parentChecks, setParentChecks] = useState<Record<string, boolean>>({});
+  const [parentNotes, setParentNotes] = useState<Record<string, string>>({});
+  const [teacherChecks, setTeacherChecks] = useState<Record<string, boolean>>({});
+  const [teacherNotes, setTeacherNotes] = useState<Record<string, string>>({});
+
+  const [goodBehavior, setGoodBehavior] = useState('');
+  const [needsGuidance, setNeedsGuidance] = useState('');
+  const [appreciation, setAppreciation] = useState('');
+  const [teacherFeedback, setTeacherFeedback] = useState('');
+
+  const [savingStatus, setSavingStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [savingReflection, setSavingReflection] = useState(false);
+  const [reflectionSavedMsg, setReflectionSavedMsg] = useState('');
+
+  useEffect(() => {
+    setParentChecks(assessment?.parentChecks || {});
+    setParentNotes(assessment?.parentNotes || {});
+    setTeacherChecks(assessment?.teacherChecks || {});
+    setTeacherNotes(assessment?.teacherNotes || {});
+  }, [assessment, student.id, date]);
+
+  useEffect(() => {
+    setGoodBehavior(reflection?.goodBehavior || '');
+    setNeedsGuidance(reflection?.needsGuidance || '');
+    setAppreciation(reflection?.appreciation || '');
+    setTeacherFeedback(reflection?.teacherFeedback || '');
+  }, [reflection, student.id, weekNumber]);
+
+  const canEditParent = viewerRole === 'orangtua' || viewerRole === 'admin';
+  const canEditTeacher = viewerRole === 'guru' || viewerRole === 'admin';
+
+  const parentSummary = computeChecklistSummary(rubric.indicators, parentChecks, rubric.categories);
+  const teacherSummary = computeChecklistSummary(rubric.indicators, teacherChecks, rubric.categories);
+
+  // Weekly cumulative checks (at least 1x checked during the week, matching PDF guideline!)
+  const weeklyParentChecks: Record<string, boolean> = {};
+  const weeklyTeacherChecks: Record<string, boolean> = {};
+  for (const ind of rubric.indicators) {
+    weeklyParentChecks[ind.id] = weekAssessments.some((a) => Boolean(a.parentChecks?.[ind.id]));
+    weeklyTeacherChecks[ind.id] = weekAssessments.some((a) => Boolean(a.teacherChecks?.[ind.id]));
+  }
+  const weeklyParentSummary = computeChecklistSummary(
+    rubric.indicators,
+    weeklyParentChecks,
+    rubric.categories
+  );
+  const weeklyTeacherSummary = computeChecklistSummary(
+    rubric.indicators,
+    weeklyTeacherChecks,
+    rubric.categories
+  );
+
+  const persistChecklist = async (
+    nextParentChecks: Record<string, boolean>,
+    nextParentNotes: Record<string, string>,
+    nextTeacherChecks: Record<string, boolean>,
+    nextTeacherNotes: Record<string, string>,
+    actionSummary: string
+  ) => {
+    setSavingStatus('saving');
+    try {
+      await saveDailyAssessment({
+        actorUid,
+        actorName,
+        actorRole: viewerRole,
+        student,
+        date,
+        existing: assessment,
+        parentChecks: canEditParent ? nextParentChecks : undefined,
+        parentNotes: canEditParent ? nextParentNotes : undefined,
+        teacherChecks: canEditTeacher ? nextTeacherChecks : undefined,
+        teacherNotes: canEditTeacher ? nextTeacherNotes : undefined,
+        summaryText: actionSummary,
+      });
+      setSavingStatus('saved');
+      setTimeout(() => setSavingStatus('idle'), 1800);
+    } catch (err) {
+      setSavingStatus('idle');
+      throw err;
+    }
+  };
+
+  const handleToggleParentCheck = (indicatorId: string, desc: string) => {
+    if (!canEditParent) return;
+    const nextVal = !parentChecks[indicatorId];
+    const next = { ...parentChecks, [indicatorId]: nextVal };
+    setParentChecks(next);
+    persistChecklist(
+      next,
+      parentNotes,
+      teacherChecks,
+      teacherNotes,
+      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Orang Tua'}) ${
+        nextVal ? 'mencentang' : 'membatalkan centang'
+      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`
+    );
+  };
+
+  const handleToggleTeacherCheck = (indicatorId: string, desc: string) => {
+    if (!canEditTeacher) return;
+    const nextVal = !teacherChecks[indicatorId];
+    const next = { ...teacherChecks, [indicatorId]: nextVal };
+    setTeacherChecks(next);
+    persistChecklist(
+      parentChecks,
+      parentNotes,
+      next,
+      teacherNotes,
+      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Guru'}) ${
+        nextVal ? 'mencentang' : 'membatalkan centang'
+      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`
+    );
+  };
+
+  const handleSaveNotes = () => {
+    persistChecklist(
+      parentChecks,
+      parentNotes,
+      teacherChecks,
+      teacherNotes,
+      `${actorName} memperbarui catatan harian ceklis Kebopkrian untuk ${student.studentName} (${date}).`
+    );
+  };
+
+  const handleSaveReflection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingReflection(true);
+    setReflectionSavedMsg('');
+    try {
+      await saveWeeklyReflection({
+        actorUid,
+        actorName,
+        actorRole: viewerRole,
+        student,
+        weekNumber,
+        goodBehavior: canEditParent ? goodBehavior : undefined,
+        needsGuidance: canEditParent ? needsGuidance : undefined,
+        appreciation: canEditParent ? appreciation : undefined,
+        parentSignatureDate: canEditParent ? formatIndonesianDate(date) : undefined,
+        teacherFeedback: canEditTeacher ? teacherFeedback : undefined,
+      });
+      setReflectionSavedMsg('Refleksi mingguan tersimpan dan tersinkronisasi.');
+      setTimeout(() => setReflectionSavedMsg(''), 2500);
+    } finally {
+      setSavingReflection(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Official Sheet Header Banner */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-slate-200 pb-5 mb-5">
+          <div>
+            <p className="text-xs font-semibold text-[#1B365D] tracking-wide">
+              SD BOPKRI GONDOLAYU · YOGYAKARTA
+            </p>
+            <h2 className="text-xl font-bold text-slate-900 mt-1">{rubric.title}</h2>
+            <p className="text-sm text-slate-600 mt-0.5">{rubric.subtitle}</p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0 no-print">
+            {savingStatus === 'saving' && (
+              <span className="text-xs text-slate-500">Menyimpan perubahan...</span>
+            )}
+            {savingStatus === 'saved' && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Tersinkronisasi Real-Time
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Cetak Lembar
+            </button>
+          </div>
+        </div>
+
+        {/* Integrity Notice if Admin flagged */}
+        {assessment?.integrityFlag && (
+          <div className="mb-5 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
+            <ShieldAlert className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-red-800 space-y-1">
+              <p className="font-semibold">Peringatan Integritas / Ketidaksesuaian Data (Audit Admin)</p>
+              <p>{assessment.adminNote || 'Penilaian tanggal ini sedang ditinjau oleh Admin Sekolah.'}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Student Metadata Grid (Matches PDF Page 1 Top Table) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 border border-slate-200 rounded-lg overflow-hidden text-sm">
+          <div className="divide-y divide-slate-200 border-b md:border-b-0 md:border-r border-slate-200">
+            <div className="grid grid-cols-3 px-4 py-2.5 bg-slate-50/70">
+              <span className="text-slate-500 font-medium">Nama Siswa</span>
+              <span className="col-span-2 font-semibold text-slate-900">{student.studentName}</span>
+            </div>
+            <div className="grid grid-cols-3 px-4 py-2.5">
+              <span className="text-slate-500 font-medium">Orang Tua/Wali</span>
+              <span className="col-span-2 text-slate-800">{student.parentName}</span>
+            </div>
+          </div>
+          <div className="divide-y divide-slate-200">
+            <div className="grid grid-cols-3 px-4 py-2.5 bg-slate-50/70">
+              <span className="text-slate-500 font-medium">Kelas</span>
+              <span className="col-span-2 font-semibold text-slate-900">Kelas {student.classId}</span>
+            </div>
+            <div className="grid grid-cols-3 px-4 py-2.5">
+              <span className="text-slate-500 font-medium">Periode</span>
+              <span className="col-span-2 text-slate-800 tabular-nums">
+                Minggu ke-{weekNumber} · {formatIndonesianDate(date)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Petunjuk Pengisian */}
+        <div className="mt-5 pt-4 border-t border-slate-100">
+          <h3 className="text-xs font-bold text-[#1B365D] uppercase tracking-wider mb-2">
+            Petunjuk Pengisian
+          </h3>
+          <ul className="space-y-1 text-xs text-slate-600 list-disc pl-5 leading-relaxed">
+            {rubric.instructions.map((inst, idx) => (
+              <li key={idx}>{inst}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Section A: Dual-Assessor Real-Time Checklist Table */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              A. Ceklis Perilaku Harian Tersinkronisasi (Rumah & Sekolah)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {viewerRole === 'orangtua'
+                ? 'Anda mengisi kolom Orang Tua (Rumah). Kolom Guru (Sekolah) tampil otomatis secara real-time.'
+                : viewerRole === 'guru'
+                ? 'Anda mengisi kolom Guru (Sekolah). Kolom Orang Tua (Rumah) tampil otomatis secara real-time.'
+                : 'Mode Admin: Anda dapat mengaudit dan menyunting kolom Orang Tua maupun Guru.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSaveNotes}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 no-print"
+          >
+            <Save className="w-3.5 h-3.5" />
+            Simpan Catatan Harian
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#1B365D] text-white text-xs font-semibold">
+                <th className="py-3 px-4 w-12 text-center">No.</th>
+                <th className="py-3 px-4 w-36">Nilai Kebopkrian</th>
+                <th className="py-3 px-4 min-w-[260px]">Indikator Perilaku</th>
+                <th className="py-3 px-4 w-56">Orang Tua (Lingkungan Rumah)</th>
+                <th className="py-3 px-4 w-56">Guru (Lingkungan Sekolah)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 text-sm">
+              {rubric.indicators.map((ind, idx) => {
+                const pChecked = Boolean(parentChecks[ind.id]);
+                const tChecked = Boolean(teacherChecks[ind.id]);
+                return (
+                  <tr key={ind.id} className="hover:bg-slate-50/70 align-top">
+                    <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-500 tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="py-3.5 px-4 font-bold text-xs text-[#1B365D]">
+                      {ind.valueName}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <p className="text-sm text-slate-800 leading-relaxed">{ind.description}</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Sekolah: {ind.schoolContext}
+                      </p>
+                    </td>
+                    {/* Orang Tua Column */}
+                    <td className="py-3.5 px-4 space-y-2 bg-slate-50/30">
+                      <label
+                        className={`inline-flex items-center gap-2.5 select-none ${
+                          canEditParent ? 'cursor-pointer' : 'cursor-default'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={!canEditParent}
+                          onClick={() => handleToggleParentCheck(ind.id, ind.description)}
+                          aria-label={`Ceklis Orang Tua indikator ${idx + 1}`}
+                          className={`w-6 h-6 rounded border flex items-center justify-center transition-colors ${
+                            pChecked
+                              ? 'bg-emerald-600 border-emerald-600 text-white'
+                              : canEditParent
+                              ? 'bg-white border-slate-400 hover:border-[#1B365D]'
+                              : 'bg-slate-100 border-slate-300'
+                          }`}
+                        >
+                          {pChecked && <Check className="w-4 h-4 stroke-[2.5]" />}
+                        </button>
+                        <span
+                          className={`text-xs font-medium ${
+                            pChecked ? 'text-emerald-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {pChecked ? 'Sudah dilakukan' : 'Belum dicentang'}
+                        </span>
+                      </label>
+
+                      {canEditParent ? (
+                        <input
+                          type="text"
+                          value={parentNotes[ind.id] || ''}
+                          onChange={(e) =>
+                            setParentNotes((prev) => ({ ...prev, [ind.id]: e.target.value }))
+                          }
+                          onBlur={handleSaveNotes}
+                          placeholder="Catatan singkat (opsional)"
+                          maxLength={250}
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white focus:outline-none focus:border-[#1B365D]"
+                        />
+                      ) : (
+                        <p className="text-xs text-slate-600 italic min-h-[20px]">
+                          {parentNotes[ind.id] ? `"${parentNotes[ind.id]}"` : '—'}
+                        </p>
+                      )}
+                    </td>
+
+                    {/* Guru Column */}
+                    <td className="py-3.5 px-4 space-y-2">
+                      <label
+                        className={`inline-flex items-center gap-2.5 select-none ${
+                          canEditTeacher ? 'cursor-pointer' : 'cursor-default'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={!canEditTeacher}
+                          onClick={() => handleToggleTeacherCheck(ind.id, ind.description)}
+                          aria-label={`Ceklis Guru indikator ${idx + 1}`}
+                          className={`w-6 h-6 rounded border flex items-center justify-center transition-colors ${
+                            tChecked
+                              ? 'bg-[#1B365D] border-[#1B365D] text-white'
+                              : canEditTeacher
+                              ? 'bg-white border-slate-400 hover:border-[#1B365D]'
+                              : 'bg-slate-100 border-slate-300'
+                          }`}
+                        >
+                          {tChecked && <Check className="w-4 h-4 stroke-[2.5]" />}
+                        </button>
+                        <span
+                          className={`text-xs font-medium ${
+                            tChecked ? 'text-[#1B365D]' : 'text-slate-500'
+                          }`}
+                        >
+                          {tChecked ? 'Sudah dilakukan' : 'Belum dicentang'}
+                        </span>
+                      </label>
+
+                      {canEditTeacher ? (
+                        <input
+                          type="text"
+                          value={teacherNotes[ind.id] || ''}
+                          onChange={(e) =>
+                            setTeacherNotes((prev) => ({ ...prev, [ind.id]: e.target.value }))
+                          }
+                          onBlur={handleSaveNotes}
+                          placeholder="Catatan guru (opsional)"
+                          maxLength={250}
+                          className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white focus:outline-none focus:border-[#1B365D]"
+                        />
+                      ) : (
+                        <p className="text-xs text-slate-600 italic min-h-[20px]">
+                          {teacherNotes[ind.id] ? `"${teacherNotes[ind.id]}"` : '—'}
+                        </p>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Section B: Rekapitulasi Hasil (Harian & Mingguan) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 className="text-base font-bold text-slate-900">
+            B. Rekapitulasi Hasil (Harian & Mingguan — Minggu ke-{weekNumber})
+          </h3>
+          <span className="text-xs text-slate-500">
+            Rumus PDF: (Jumlah indikator dicentang ÷ {rubric.indicators.length}) × 100%
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
+            <thead>
+              <tr className="bg-slate-100 text-slate-700 text-xs font-semibold border-b border-slate-200">
+                <th className="py-2.5 px-4 text-left">Nilai Kebopkrian</th>
+                <th className="py-2.5 px-4 text-right">Ceklis Orang Tua (Hari Ini)</th>
+                <th className="py-2.5 px-4 text-right">Ceklis Guru (Hari Ini)</th>
+                <th className="py-2.5 px-4 text-right">Kumulatif Minggu ke-{weekNumber} (Rumah)</th>
+                <th className="py-2.5 px-4 text-right">Kumulatif Minggu ke-{weekNumber} (Sekolah)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 tabular-nums">
+              {parentSummary.byValue.map((val, idx) => {
+                const tVal = teacherSummary.byValue[idx];
+                const wpVal = weeklyParentSummary.byValue[idx];
+                const wtVal = weeklyTeacherSummary.byValue[idx];
+                return (
+                  <tr key={val.valueName}>
+                    <td className="py-2.5 px-4 font-medium text-slate-900">{val.valueName}</td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs">
+                      {val.done} / {val.total} ({val.pct}%)
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs">
+                      {tVal.done} / {tVal.total} ({tVal.pct}%)
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs">
+                      {wpVal.done} / {wpVal.total} ({wpVal.pct}%)
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs">
+                      {wtVal.done} / {wtVal.total} ({wtVal.pct}%)
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr className="bg-slate-50 font-bold text-slate-900">
+                <td className="py-3 px-4">TOTAL</td>
+                <td className="py-3 px-4 text-right font-mono text-xs">
+                  {parentSummary.checkedCount} / {parentSummary.total} ({parentSummary.percentage}%)
+                </td>
+                <td className="py-3 px-4 text-right font-mono text-xs">
+                  {teacherSummary.checkedCount} / {teacherSummary.total} ({teacherSummary.percentage}%)
+                </td>
+                <td className="py-3 px-4 text-right font-mono text-xs text-emerald-700">
+                  {weeklyParentSummary.checkedCount} / {weeklyParentSummary.total} ({weeklyParentSummary.percentage}%)
+                </td>
+                <td className="py-3 px-4 text-right font-mono text-xs text-[#1B365D]">
+                  {weeklyTeacherSummary.checkedCount} / {weeklyTeacherSummary.total} ({weeklyTeacherSummary.percentage}%)
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+          <div className="p-4 border border-slate-200 rounded-lg">
+            <p className="text-xs text-slate-500">Kategori Perkembangan (Lingkungan Rumah · Mingguan)</p>
+            <div className="mt-1 flex items-center gap-2">
+              {weeklyParentSummary.percentage >= 71 ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              )}
+              <span className="text-sm font-bold text-slate-900">
+                {weeklyParentSummary.category.label}
+              </span>
+              <span className="font-mono text-xs text-slate-600 tabular-nums">
+                ({weeklyParentSummary.percentage}%)
+              </span>
+            </div>
+          </div>
+          <div className="p-4 border border-slate-200 rounded-lg">
+            <p className="text-xs text-slate-500">Kategori Perkembangan (Lingkungan Sekolah · Mingguan)</p>
+            <div className="mt-1 flex items-center gap-2">
+              {weeklyTeacherSummary.percentage >= 71 ? (
+                <CheckCircle2 className="w-4 h-4 text-[#1B365D] shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              )}
+              <span className="text-sm font-bold text-slate-900">
+                {weeklyTeacherSummary.category.label}
+              </span>
+              <span className="font-mono text-xs text-slate-600 tabular-nums">
+                ({weeklyTeacherSummary.percentage}%)
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Section C: Refleksi Singkat Orang Tua/Wali & Tanggapan Guru */}
+      <form
+        onSubmit={handleSaveReflection}
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              C. Refleksi Singkat Orang Tua/Wali & Pendampingan Guru (Minggu ke-{weekNumber})
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Bahan percakapan, apresiasi, dan pendampingan karakter bersama antara rumah dan sekolah.
+            </p>
+          </div>
+          <button
+            type="submit"
+            disabled={savingReflection}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 no-print"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {savingReflection ? 'Menyimpan...' : 'Simpan Refleksi Mingguan'}
+          </button>
+        </div>
+
+        {reflectionSavedMsg && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">
+            {reflectionSavedMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {rubric.reflectionPrompts[0] || 'Perilaku baik yang paling terlihat pada anak minggu ini:'}
+              </label>
+              <textarea
+                rows={3}
+                disabled={!canEditParent}
+                value={goodBehavior}
+                onChange={(e) => setGoodBehavior(e.target.value)}
+                maxLength={1000}
+                placeholder={canEditParent ? 'Tuliskan pengamatan perilaku baik anak...' : 'Belum diisi orang tua'}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {rubric.reflectionPrompts[1] || 'Hal yang masih perlu dibiasakan atau didampingi:'}
+              </label>
+              <textarea
+                rows={3}
+                disabled={!canEditParent}
+                value={needsGuidance}
+                onChange={(e) => setNeedsGuidance(e.target.value)}
+                maxLength={1000}
+                placeholder={canEditParent ? 'Tuliskan hal yang perlu dibiasakan...' : 'Belum diisi orang tua'}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {rubric.reflectionPrompts[2] || 'Apresiasi atau dukungan yang diberikan kepada anak:'}
+              </label>
+              <textarea
+                rows={2}
+                disabled={!canEditParent}
+                value={appreciation}
+                onChange={(e) => setAppreciation(e.target.value)}
+                maxLength={1000}
+                placeholder={canEditParent ? 'Tuliskan apresiasi atau dukungan kepada anak...' : 'Belum diisi orang tua'}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-4 flex flex-col justify-between">
+            <div>
+              <label className="block text-xs font-semibold text-[#1B365D] mb-1">
+                Catatan & Pendampingan Guru Kelas:
+              </label>
+              <textarea
+                rows={6}
+                disabled={!canEditTeacher}
+                value={teacherFeedback}
+                onChange={(e) => setTeacherFeedback(e.target.value)}
+                maxLength={1000}
+                placeholder={
+                  canEditTeacher
+                    ? 'Tuliskan umpan balik dan pendampingan guru untuk siswa dan orang tua...'
+                    : 'Menunggu tanggapan guru kelas'
+                }
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
+              />
+            </div>
+
+            <div className="p-4 border border-slate-200 rounded-lg bg-slate-50 text-xs text-slate-700 flex items-center justify-between gap-4">
+              <div>
+                <p className="font-semibold">Yogyakarta, {reflection?.parentSignatureDate || formatIndonesianDate(date)}</p>
+                <p className="text-slate-500 mt-0.5">Orang Tua/Wali: {student.parentName}</p>
+              </div>
+              <span className="font-mono text-slate-500">SD BOPKRI Gondolayu</span>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+};

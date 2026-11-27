@@ -1,0 +1,29 @@
+# Security Specification — SD BOPKRI Gondolayu Pemantauan Nilai-Nilai Kebopkrian
+
+## 1. Data Invariants
+1. **No Self-Assigned Active Roles**: Any newly registered user creating `/users/{uid}` (except the bootstrapped admin email with `email_verified == true`) MUST have `role == 'pending'` and `status == 'pending'`. Only an Admin can promote `status` to `'verified'` and assign `'guru'` or `'orangtua'`.
+2. **Class & Child Isolation**:
+   - An Orang Tua user can ONLY read/list `/students`, `/daily_assessments`, and `/weekly_reflections` where `resource.data.parentUid == request.auth.uid`.
+   - A Guru user can ONLY read/list `/students`, `/daily_assessments`, and `/weekly_reflections` where `request.auth.uid in resource.data.teacherUids`.
+   - Neither Parent nor Teacher can read `/users/{otherUid}` (PII isolation).
+3. **Assessor Field Integrity (Tiered Updates)**:
+   - Parents can ONLY mutate `parentChecks`, `parentNotes`, and `updatedAt` on `/daily_assessments`, and `goodBehavior`, `needsGuidance`, `appreciation`, `parentSignatureDate`, `updatedAt` on `/weekly_reflections`.
+   - Teachers can ONLY mutate `teacherChecks`, `teacherNotes`, and `updatedAt` on `/daily_assessments`, and `teacherFeedback`, `updatedAt` on `/weekly_reflections`.
+   - Only Admin can mutate `integrityFlag`, `adminNote`, `rubric_config`, `students`, or delete assessment/reflection records.
+4. **Referential Integrity & Temporal Integrity**:
+   - Every `/daily_assessments` and `/weekly_reflections` document must reference an existing `/students/{studentId}` on creation and match its `classId`, `parentUid`, and `teacherUids`.
+   - `createdAt` and `updatedAt` must equal `request.time` on creation; `updatedAt` must equal `request.time` and `createdAt` is immutable on update.
+
+## 2. "Dirty Dozen" Attack Payloads (Must All Return PERMISSION_DENIED)
+1. **Self-Admin Escalation**: Unprivileged user creates `/users/{uid}` with `role: "admin", status: "verified"`.
+2. **Self-Verified Teacher Escalation**: Unprivileged user creates `/users/{uid}` with `role: "guru", status: "verified"`.
+3. **Ghost Field Injection (Shadow Update)**: Verified parent updates `/users/{uid}` adding `{ isVerified: true }` or changing `status: "verified"`.
+4. **Cross-Parent Student Read**: Parent A requests `get` or `list` on `/students/{studentB}` where `parentUid != ParentA.uid`.
+5. **Cross-Class Teacher Read**: Teacher of Class 1A lists `/daily_assessments` where `teacherUids` does not contain Teacher 1A's UID.
+6. **Parent Forging Teacher Checklist**: Parent updates `/daily_assessments/{id}` changing `teacherChecks` or `teacherNotes`.
+7. **Teacher Forging Parent Checklist**: Class teacher updates `/daily_assessments/{id}` changing `parentChecks` or `parentNotes`.
+8. **Unverified Email Spoofing**: User with `email: "bogotaacademiccenter@gmail.com"` and `email_verified: false` attempts Admin read/write.
+9. **ID Poisoning**: User attempts to write `/daily_assessments/{1500_char_id}` or ID containing spaces/`$`/`.` characters.
+10. **Non-Admin Rubric Tampering**: Teacher or Parent attempts to update `/rubric_config/default` to alter indicators.
+11. **Non-Admin Assessment Deletion**: Parent or Teacher attempts to delete `/daily_assessments/{id}` to erase low scores.
+12. **Client Timestamp Forgery**: User creates `/activity_logs/{id}` with a backdated `createdAt` timestamp (`!= request.time`) or `actorUid != request.auth.uid`.

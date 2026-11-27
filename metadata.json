@@ -1,0 +1,6 @@
+{
+  "name": "Pemantauan Nilai Kebopkrian — SD BOPKRI Gondolayu",
+  "description": "Aplikasi pemantauan pembiasaan nilai-nilai Kebopkrian (Kasih, Integritas, Pelayanan yang Tulus) siswa SD BOPKRI Gondolayu secara real-time antara orang tua, guru kelas, dan admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

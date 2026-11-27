@@ -1,0 +1,1464 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  BookOpenCheck,
+  CheckCircle2,
+  Edit3,
+  FileCheck2,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  ShieldAlert,
+  Trash2,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  computeChecklistSummary,
+  DEFAULT_CATEGORIES,
+  DEFAULT_CLASSES,
+  DEFAULT_INDICATORS,
+  DEFAULT_INSTRUCTIONS,
+  DEFAULT_REFLECTION_PROMPTS,
+  getTodayIsoDate,
+} from '../constants/rubricDefaults';
+import {
+  adminDeleteDailyAssessment,
+  adminDeleteStudent,
+  adminSaveRubricConfig,
+  adminSaveStudent,
+  adminVerifyOrUpdateUser,
+  saveDailyAssessment,
+} from '../services/firestoreService';
+import {
+  ActivityLog,
+  ClassRoom,
+  DailyAssessment,
+  RubricConfig,
+  RubricIndicator,
+  Student,
+  UserProfile,
+  UserRole,
+  VerificationStatus,
+  WeeklyReflection,
+} from '../types';
+import { ChecklistTable } from './ChecklistTable';
+
+interface AdminDashboardProps {
+  adminProfile: UserProfile;
+  users: UserProfile[];
+  classes: ClassRoom[];
+  students: Student[];
+  assessments: DailyAssessment[];
+  reflections: WeeklyReflection[];
+  rubric: RubricConfig;
+  activityLogs: ActivityLog[];
+}
+
+type AdminTab = 'monitoring' | 'users' | 'students' | 'assessments' | 'rubric';
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  adminProfile,
+  users,
+  classes,
+  students,
+  assessments,
+  reflections,
+  rubric,
+  activityLogs,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('monitoring');
+  const [toastMsg, setToastMsg] = useState('');
+
+  // Monitoring filters
+  const [logSearch, setLogSearch] = useState('');
+  const [logSeverity, setLogSeverity] = useState<'all' | 'info' | 'warning' | 'violation'>('all');
+
+  // Users tab state
+  const [userSearch, setUserSearch] = useState('');
+  const [userFilterStatus, setUserFilterStatus] = useState<'all' | VerificationStatus>('all');
+  const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('orangtua');
+  const [editStatus, setEditStatus] = useState<VerificationStatus>('verified');
+  const [editClasses, setEditClasses] = useState<string[]>([]);
+  const [editStudentName, setEditStudentName] = useState('');
+  const [editRelationship, setEditRelationship] = useState('');
+  const [editNipOrId, setEditNipOrId] = useState('');
+  const [editRejectionReason, setEditRejectionReason] = useState('');
+  const [savingUser, setSavingUser] = useState(false);
+
+  // Students tab state
+  const [studentClassFilter, setStudentClassFilter] = useState<string>('ALL');
+  const [studentModalOpen, setStudentModalOpen] = useState(false);
+  const [editingStudent, setEditingStudent] = useState<Student | null>(null);
+  const [stuName, setStuName] = useState('');
+  const [stuNumber, setStuNumber] = useState('');
+  const [stuClass, setStuClass] = useState('1A');
+  const [stuParentUid, setStuParentUid] = useState('');
+  const [stuParentName, setStuParentName] = useState('');
+  const [stuRel, setStuRel] = useState('Orang Tua/Wali');
+  const [savingStudent, setSavingStudent] = useState(false);
+
+  // Assessments moderation state
+  const [assessClassFilter, setAssessClassFilter] = useState<string>('ALL');
+  const [assessDateFilter, setAssessDateFilter] = useState<string>('');
+  const [moderatingAssessment, setModeratingAssessment] = useState<DailyAssessment | null>(null);
+  const [adminFlagValue, setAdminFlagValue] = useState(false);
+  const [adminNoteValue, setAdminNoteValue] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<DailyAssessment | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+
+  // Rubric editor state
+  const [rubricDraft, setRubricDraft] = useState<Omit<RubricConfig, 'updatedBy' | 'updatedAt'>>({
+    title: rubric.title,
+    subtitle: rubric.subtitle,
+    instructions: [...rubric.instructions],
+    reflectionPrompts: [...rubric.reflectionPrompts],
+    indicators: rubric.indicators.map((i) => ({ ...i })),
+    categories: rubric.categories.map((c) => ({ ...c })),
+  });
+  const [rubricLoadedFromProps, setRubricLoadedFromProps] = useState(false);
+  const [savingRubric, setSavingRubric] = useState(false);
+
+  React.useEffect(() => {
+    if (!rubricLoadedFromProps || rubric.updatedAt) {
+      setRubricDraft({
+        title: rubric.title,
+        subtitle: rubric.subtitle,
+        instructions: [...rubric.instructions],
+        reflectionPrompts: [...rubric.reflectionPrompts],
+        indicators: rubric.indicators.map((i) => ({ ...i })),
+        categories: rubric.categories.map((c) => ({ ...c })),
+      });
+      setRubricLoadedFromProps(true);
+    }
+  }, [rubric, rubricLoadedFromProps]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  };
+
+  const classList = classes.length > 0 ? classes : DEFAULT_CLASSES.map((c) => ({ ...c, teacherUids: [], teacherNames: [], updatedAt: null }));
+  const todayStr = getTodayIsoDate();
+
+  const stats = useMemo(() => {
+    const verifiedCount = users.filter((u) => u.status === 'verified').length;
+    const pendingCount = users.filter((u) => u.status === 'pending').length;
+    const todayAssessments = assessments.filter((a) => a.date === todayStr).length;
+    const flaggedCount =
+      assessments.filter((a) => a.integrityFlag).length +
+      activityLogs.filter((l) => l.severity === 'violation').length;
+    return { verifiedCount, pendingCount, todayAssessments, flaggedCount };
+  }, [users, assessments, activityLogs, todayStr]);
+
+  const filteredLogs = useMemo(() => {
+    return activityLogs.filter((l) => {
+      if (logSeverity !== 'all' && l.severity !== logSeverity) return false;
+      if (logSearch.trim()) {
+        const q = logSearch.toLowerCase();
+        return (
+          l.actorName.toLowerCase().includes(q) ||
+          l.summary.toLowerCase().includes(q) ||
+          l.actorClass.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [activityLogs, logSeverity, logSearch]);
+
+  const filteredUsers = useMemo(() => {
+    return users
+      .filter((u) => {
+        if (userFilterStatus !== 'all' && u.status !== userFilterStatus) return false;
+        if (userSearch.trim()) {
+          const q = userSearch.toLowerCase();
+          return (
+            u.fullName.toLowerCase().includes(q) ||
+            u.email.toLowerCase().includes(q) ||
+            u.requestedStudentName.toLowerCase().includes(q) ||
+            u.requestedClass.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (b.status === 'pending' && a.status !== 'pending') return 1;
+        return a.fullName.localeCompare(b.fullName);
+      });
+  }, [users, userFilterStatus, userSearch]);
+
+  const filteredStudents = useMemo(() => {
+    return students
+      .filter((s) => studentClassFilter === 'ALL' || s.classId === studentClassFilter)
+      .sort((a, b) => a.classId.localeCompare(b.classId) || a.studentName.localeCompare(b.studentName));
+  }, [students, studentClassFilter]);
+
+  const filteredAssessments = useMemo(() => {
+    return assessments
+      .filter((a) => (assessClassFilter === 'ALL' ? true : a.classId === assessClassFilter))
+      .filter((a) => (assessDateFilter ? a.date === assessDateFilter : true))
+      .sort((a, b) => b.date.localeCompare(a.date) || a.studentName.localeCompare(b.studentName));
+  }, [assessments, assessClassFilter, assessDateFilter]);
+
+  const openEditUserModal = (u: UserProfile) => {
+    setEditingUser(u);
+    setEditFullName(u.fullName);
+    setEditRole(u.role === 'pending' ? u.requestedRole : u.role);
+    setEditStatus(u.status === 'pending' ? 'verified' : u.status);
+    setEditClasses(
+      u.assignedClasses.length > 0
+        ? u.assignedClasses
+        : u.requestedClass
+        ? [u.requestedClass]
+        : ['1A']
+    );
+    setEditStudentName(u.requestedStudentName);
+    setEditRelationship(u.relationship || 'Orang Tua/Wali');
+    setEditNipOrId(u.nipOrId || '');
+    setEditRejectionReason(u.rejectionReason || '');
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setSavingUser(true);
+    try {
+      const normalizedClasses =
+        editRole === 'orangtua'
+          ? [editClasses[0] || '1A']
+          : editRole === 'guru'
+          ? editClasses.length > 0
+            ? editClasses
+            : ['1A']
+          : [];
+
+      await adminVerifyOrUpdateUser({
+        adminUid: adminProfile.uid,
+        adminName: adminProfile.fullName,
+        targetUser: editingUser,
+        newFullName: editFullName,
+        newRole: editStatus === 'verified' ? editRole : 'pending',
+        newStatus: editStatus,
+        newAssignedClasses: normalizedClasses,
+        newStudentName: editStudentName,
+        newRelationship: editRelationship,
+        newNipOrId: editNipOrId,
+        rejectionReason: editStatus === 'rejected' ? editRejectionReason : '',
+        allUsers: users,
+        existingStudents: students,
+      });
+      setEditingUser(null);
+      showToast(`Akun ${editFullName} berhasil diperbarui dan disinkronkan.`);
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const openStudentModal = (stu?: Student) => {
+    setEditingStudent(stu || null);
+    setStuName(stu?.studentName || '');
+    setStuNumber(stu?.studentNumber || '');
+    setStuClass(stu?.classId || '1A');
+    setStuParentUid(stu?.parentUid || '');
+    setStuParentName(stu?.parentName || '');
+    setStuRel(stu?.relationship || 'Orang Tua/Wali');
+    setStudentModalOpen(true);
+  };
+
+  const handleSaveStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingStudent(true);
+    try {
+      await adminSaveStudent({
+        adminUid: adminProfile.uid,
+        adminName: adminProfile.fullName,
+        studentId: editingStudent?.id,
+        studentName: stuName,
+        studentNumber: stuNumber,
+        classId: stuClass,
+        parentUid: stuParentUid,
+        parentName: stuParentName || 'Orang Tua/Wali',
+        relationship: stuRel,
+        active: true,
+        allUsers: users,
+      });
+      setStudentModalOpen(false);
+      showToast(`Data siswa ${stuName} tersimpan.`);
+    } finally {
+      setSavingStudent(false);
+    }
+  };
+
+  const handleSaveModerationMeta = async () => {
+    if (!moderatingAssessment) return;
+    const targetStudent = students.find((s) => s.id === moderatingAssessment.studentId);
+    if (!targetStudent) return;
+    await saveDailyAssessment({
+      actorUid: adminProfile.uid,
+      actorName: adminProfile.fullName,
+      actorRole: 'admin',
+      student: targetStudent,
+      date: moderatingAssessment.date,
+      existing: moderatingAssessment,
+      integrityFlag: adminFlagValue,
+      adminNote: adminNoteValue,
+      summaryText: `Admin memperbarui status integritas penilaian ${targetStudent.studentName} (${moderatingAssessment.date}): ${
+        adminFlagValue ? 'DITANDAI PELANGGARAN/KETIDAKSESUAIAN' : 'Normal'
+      }.`,
+    });
+    setModeratingAssessment(null);
+    showToast('Catatan audit & status integritas tersimpan.');
+  };
+
+  const handleConfirmDeleteAssessment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    await adminDeleteDailyAssessment({
+      adminUid: adminProfile.uid,
+      adminName: adminProfile.fullName,
+      assessment: deleteTarget,
+      reason: deleteReason,
+    });
+    setDeleteTarget(null);
+    setDeleteReason('');
+    showToast('Data penilaian telah dihapus dan tercatat pada log audit.');
+  };
+
+  const handleAddIndicator = () => {
+    const newId = `ind_${Date.now().toString(36)}`;
+    const next: RubricIndicator = {
+      id: newId,
+      order: rubricDraft.indicators.length + 1,
+      valueName: 'KASIH',
+      description: 'Tuliskan indikator perilaku baru...',
+      homeContext: 'Konteks pembiasaan di rumah',
+      schoolContext: 'Konteks pembiasaan di sekolah',
+    };
+    setRubricDraft((prev) => ({ ...prev, indicators: [...prev.indicators, next] }));
+  };
+
+  const handleSaveRubric = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRubric(true);
+    try {
+      const normalized = rubricDraft.indicators.map((ind, i) => ({ ...ind, order: i + 1 }));
+      await adminSaveRubricConfig({
+        adminUid: adminProfile.uid,
+        adminName: adminProfile.fullName,
+        config: { ...rubricDraft, indicators: normalized },
+      });
+      showToast('Bentuk dan isi rubrik Kebopkrian berhasil diperbarui untuk seluruh pengguna.');
+    } finally {
+      setSavingRubric(false);
+    }
+  };
+
+  const handleResetRubricDefaults = () => {
+    setRubricDraft({
+      title: 'LEMBAR PEMANTAUAN PENERAPAN NILAI-NILAI KEBOPKRIAN',
+      subtitle: 'Pembiasaan Karakter Siswa di Lingkungan Rumah & Sekolah — SD BOPKRI Gondolayu',
+      instructions: [...DEFAULT_INSTRUCTIONS],
+      reflectionPrompts: [...DEFAULT_REFLECTION_PROMPTS],
+      indicators: DEFAULT_INDICATORS.map((i) => ({ ...i })),
+      categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    });
+  };
+
+  const verifiedParents = users.filter((u) => u.role === 'orangtua' && u.status === 'verified');
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Navigation Tabs */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 no-print">
+        <div>
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <span>Console Admin Sekolah</span>
+            <span aria-hidden="true">·</span>
+            <span>SD BOPKRI Gondolayu</span>
+          </div>
+          <h1 className="text-xl font-bold text-slate-900 mt-0.5">
+            Pengelolaan Akses, Verifikasi & Audit Kebopkrian
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          {[
+            { id: 'monitoring', label: 'Monitoring Real-Time', icon: Activity },
+            {
+              id: 'users',
+              label: `Pengguna & Verifikasi${stats.pendingCount > 0 ? ` (${stats.pendingCount})` : ''}`,
+              icon: UserCheck,
+            },
+            { id: 'students', label: 'Siswa & Kelas', icon: Users },
+            { id: 'assessments', label: 'Audit Penilaian', icon: FileCheck2 },
+            { id: 'rubric', label: 'Bentuk & Rubrik', icon: BookOpenCheck },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as AdminTab)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  active ? 'bg-white text-[#1B365D] shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {toastMsg && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-2 no-print">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 no-print">
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Pengguna Terverifikasi</p>
+          <p className="text-2xl font-bold font-mono text-slate-900 mt-1 tabular-nums">
+            {stats.verifiedCount}
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Menunggu Verifikasi</p>
+          <p className={`text-2xl font-bold font-mono mt-1 tabular-nums ${stats.pendingCount > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+            {stats.pendingCount}
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Penilaian Hari Ini ({todayStr})</p>
+          <p className="text-2xl font-bold font-mono text-[#1B365D] mt-1 tabular-nums">
+            {stats.todayAssessments}
+          </p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <p className="text-xs text-slate-500">Temuan / Pelanggaran Integritas</p>
+          <p className={`text-2xl font-bold font-mono mt-1 tabular-nums ${stats.flaggedCount > 0 ? 'text-red-700' : 'text-slate-900'}`}>
+            {stats.flaggedCount}
+          </p>
+        </div>
+      </div>
+
+      {/* TAB 1: REAL-TIME MONITORING */}
+      {activeTab === 'monitoring' && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Aliran Aktivitas Seluruh Pengguna (Real-Time)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Memantau login, pendaftaran baru, pengisian ceklis orang tua/guru, dan tindakan moderasi secara langsung.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder="Cari nama / aktivitas..."
+                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
+                />
+              </div>
+              <select
+                value={logSeverity}
+                onChange={(e) => setLogSeverity(e.target.value as 'all' | 'info' | 'warning' | 'violation')}
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="all">Semua Tingkat</option>
+                <option value="info">Normal</option>
+                <option value="warning">Peringatan</option>
+                <option value="violation">Pelanggaran Integritas</option>
+              </select>
+            </div>
+          </div>
+
+          {filteredLogs.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              Belum ada aktivitas tercatat yang sesuai filter.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                    <th className="py-2.5 px-4 w-44">Waktu</th>
+                    <th className="py-2.5 px-4 w-48">Pengguna & Peran</th>
+                    <th className="py-2.5 px-4 w-24">Kelas</th>
+                    <th className="py-2.5 px-4">Ringkasan Aktivitas</th>
+                    <th className="py-2.5 px-4 w-32">Kategori</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {filteredLogs.map((log) => {
+                    const timeStr = log.createdAt?.toDate
+                      ? log.createdAt.toDate().toLocaleString('id-ID')
+                      : 'Baru saja';
+                    return (
+                      <tr key={log.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                          {timeStr}
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-slate-900">{log.actorName}</p>
+                          <p className="text-slate-500 capitalize">{log.actorRole}</p>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-700">
+                          {log.actorClass || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-slate-800 leading-relaxed">
+                          {log.summary}
+                        </td>
+                        <td className="py-3 px-4 font-semibold whitespace-nowrap">
+                          {log.severity === 'violation' ? (
+                            <span className="inline-flex items-center gap-1 text-red-700">
+                              <ShieldAlert className="w-3.5 h-3.5" />
+                              Pelanggaran
+                            </span>
+                          ) : log.severity === 'warning' ? (
+                            <span className="inline-flex items-center gap-1 text-amber-700">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              Peringatan
+                            </span>
+                          ) : (
+                            <span className="text-slate-600">Normal</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: USERS & VERIFICATION */}
+      {activeTab === 'users' && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Verifikasi Pengguna Baru & Manajemen Seluruh Akun
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Admin berhak memverifikasi, mengubah peran, kelas, nama siswa, maupun menolak akun yang tidak sesuai.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Cari nama, email, kelas..."
+                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
+                />
+              </div>
+              <select
+                value={userFilterStatus}
+                onChange={(e) => setUserFilterStatus(e.target.value as 'all' | VerificationStatus)}
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="all">Semua Status</option>
+                <option value="pending">Menunggu Verifikasi</option>
+                <option value="verified">Terverifikasi</option>
+                <option value="rejected">Ditolak</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <th className="py-2.5 px-4">Nama & Email</th>
+                  <th className="py-2.5 px-4">Peran</th>
+                  <th className="py-2.5 px-4">Kelas</th>
+                  <th className="py-2.5 px-4">Nama Siswa / Kode</th>
+                  <th className="py-2.5 px-4">Status Verifikasi</th>
+                  <th className="py-2.5 px-4 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 text-xs">
+                {filteredUsers.map((u) => (
+                  <tr key={u.uid} className={u.status === 'pending' ? 'bg-amber-50/40' : 'hover:bg-slate-50'}>
+                    <td className="py-3 px-4">
+                      <p className="font-semibold text-slate-900">{u.fullName}</p>
+                      <p className="font-mono text-slate-500">{u.email}</p>
+                    </td>
+                    <td className="py-3 px-4 font-medium text-slate-800">
+                      {u.role === 'pending'
+                        ? `Pengajuan: ${u.requestedRole === 'guru' ? 'Guru' : 'Orang Tua'}`
+                        : u.role === 'guru'
+                        ? 'Guru Kelas'
+                        : u.role === 'orangtua'
+                        ? 'Orang Tua/Wali'
+                        : 'Admin'}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-700">
+                      {u.assignedClasses.length > 0
+                        ? u.assignedClasses.join(', ')
+                        : u.requestedClass || '—'}
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">
+                      {u.requestedStudentName || u.nipOrId || '—'}
+                    </td>
+                    <td className="py-3 px-4 font-semibold">
+                      {u.status === 'verified' ? (
+                        <span className="text-emerald-700">Terverifikasi</span>
+                      ) : u.status === 'pending' ? (
+                        <span className="text-amber-700">Menunggu Verifikasi</span>
+                      ) : (
+                        <span className="text-red-700">Ditolak</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openEditUserModal(u)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-md hover:bg-[#142847] whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        {u.status === 'pending' ? 'Verifikasi / Edit' : 'Edit Pengguna'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: STUDENTS & CLASSES */}
+      {activeTab === 'students' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Daftar Siswa, Orang Tua & Guru Kelas Terhubung
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Nama siswa dan orang tua otomatis muncul pada dasbor guru sesuai pemilihan kelasnya.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={studentClassFilter}
+                  onChange={(e) => setStudentClassFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="ALL">Semua Kelas</option>
+                  {classList.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => openStudentModal()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tambah Siswa
+                </button>
+              </div>
+            </div>
+
+            {filteredStudents.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                Belum ada siswa pada filter kelas ini.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-4">Kelas</th>
+                      <th className="py-2.5 px-4">Nama Siswa</th>
+                      <th className="py-2.5 px-4">Orang Tua / Wali</th>
+                      <th className="py-2.5 px-4">Guru Kelas Terhubung</th>
+                      <th className="py-2.5 px-4 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {filteredStudents.map((s) => {
+                      const clsObj = classList.find((c) => c.id === s.classId);
+                      return (
+                        <tr key={s.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-mono font-semibold text-[#1B365D]">
+                            Kelas {s.classId}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900">
+                            {s.studentName}
+                            {s.studentNumber && (
+                              <span className="ml-2 font-mono font-normal text-slate-500">
+                                #{s.studentNumber}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-slate-700">
+                            {s.parentName} · <span className="text-slate-500">{s.relationship}</span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-600">
+                            {clsObj && clsObj.teacherNames.length > 0
+                              ? clsObj.teacherNames.join(', ')
+                              : `${s.teacherUids.length} guru terhubung`}
+                          </td>
+                          <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openStudentModal(s)}
+                              className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-50"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                adminDeleteStudent({
+                                  adminUid: adminProfile.uid,
+                                  adminName: adminProfile.fullName,
+                                  student: s,
+                                })
+                              }
+                              className="px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: AUDIT & MODERATION OF ASSESSMENTS */}
+      {activeTab === 'assessments' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Audit & Moderasi Data Penilaian Harian
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Admin berhak menyunting, menandai pelanggaran integritas, atau menghapus data penilaian jika ditemukan ketidaksesuaian.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={assessClassFilter}
+                  onChange={(e) => setAssessClassFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="ALL">Semua Kelas</option>
+                  {classList.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  value={assessDateFilter}
+                  onChange={(e) => setAssessDateFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+                {assessDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setAssessDateFilter('')}
+                    className="px-2.5 py-1.5 text-xs text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50"
+                  >
+                    Reset Tanggal
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredAssessments.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                Belum ada data penilaian yang tercatat.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-4">Tanggal</th>
+                      <th className="py-2.5 px-4">Kelas</th>
+                      <th className="py-2.5 px-4">Siswa & Orang Tua</th>
+                      <th className="py-2.5 px-4 text-right">Ceklis Rumah</th>
+                      <th className="py-2.5 px-4 text-right">Ceklis Sekolah</th>
+                      <th className="py-2.5 px-4">Integritas</th>
+                      <th className="py-2.5 px-4 text-right">Aksi Admin</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {filteredAssessments.map((item) => {
+                      const pSum = computeChecklistSummary(rubric.indicators, item.parentChecks || {}, rubric.categories);
+                      const tSum = computeChecklistSummary(rubric.indicators, item.teacherChecks || {}, rubric.categories);
+                      return (
+                        <tr key={item.id || `${item.studentId}_${item.date}`} className={item.integrityFlag ? 'bg-red-50/50' : 'hover:bg-slate-50'}>
+                          <td className="py-3 px-4 font-mono text-slate-700 tabular-nums whitespace-nowrap">
+                            {item.date}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-semibold text-[#1B365D]">
+                            {item.classId}
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-900">{item.studentName}</p>
+                            <p className="text-slate-500">{item.parentName}</p>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">
+                            {pSum.checkedCount}/{pSum.total} ({pSum.percentage}%)
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">
+                            {tSum.checkedCount}/{tSum.total} ({tSum.percentage}%)
+                          </td>
+                          <td className="py-3 px-4 font-semibold">
+                            {item.integrityFlag ? (
+                              <span className="inline-flex items-center gap-1 text-red-700">
+                                <ShieldAlert className="w-3.5 h-3.5" />
+                                Ditandai
+                              </span>
+                            ) : (
+                              <span className="text-emerald-700">Valid</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModeratingAssessment(item);
+                                setAdminFlagValue(item.integrityFlag);
+                                setAdminNoteValue(item.adminNote || '');
+                              }}
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#1B365D] rounded hover:bg-[#142847]"
+                            >
+                              Audit / Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteTarget(item);
+                                setDeleteReason('');
+                              }}
+                              className="px-2.5 py-1 text-xs font-semibold text-red-700 border border-red-200 rounded hover:bg-red-50"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {moderatingAssessment && (() => {
+            const targetStu = students.find((s) => s.id === moderatingAssessment.studentId);
+            if (!targetStu) return null;
+            const weekItems = assessments.filter(
+              (a) => a.studentId === targetStu.id && a.weekNumber === moderatingAssessment.weekNumber
+            );
+            const targetRef = reflections.find(
+              (r) => r.studentId === targetStu.id && r.weekNumber === moderatingAssessment.weekNumber
+            );
+            return (
+              <div className="bg-white border border-slate-300 rounded-xl p-6 space-y-5">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      Panel Moderasi Admin — {targetStu.studentName} ({moderatingAssessment.date})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Tandai ketidaksesuaian integritas atau sunting ceklis penilaian secara langsung.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setModeratingAssessment(null)}
+                    className="p-1.5 text-slate-500 hover:text-slate-800 rounded-lg border border-slate-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end bg-slate-50 p-4 rounded-lg border border-slate-200">
+                  <div>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={adminFlagValue}
+                        onChange={(e) => setAdminFlagValue(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300"
+                      />
+                      Tandai Pelanggaran / Ketidaksesuaian Integritas
+                    </label>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Catatan Audit Admin
+                    </label>
+                    <input
+                      type="text"
+                      value={adminNoteValue}
+                      onChange={(e) => setAdminNoteValue(e.target.value)}
+                      placeholder="Contoh: Perlu klarifikasi ketidaksesuaian laporan"
+                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveModerationMeta}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847]"
+                    >
+                      Simpan Status Audit
+                    </button>
+                  </div>
+                </div>
+
+                <ChecklistTable
+                  viewerRole="admin"
+                  actorUid={adminProfile.uid}
+                  actorName={adminProfile.fullName}
+                  student={targetStu}
+                  date={moderatingAssessment.date}
+                  rubric={rubric}
+                  assessment={moderatingAssessment}
+                  weekAssessments={weekItems}
+                  reflection={targetRef}
+                />
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* TAB 5: RUBRIC & FORM EDITOR */}
+      {activeTab === 'rubric' && (
+        <form onSubmit={handleSaveRubric} className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Editor Bentuk, Isi & Indikator Pemantauan Kebopkrian
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Admin dapat mengubah redaksi indikator, nilai Kebopkrian, petunjuk pengisian, maupun menghapus item yang tidak sesuai.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleResetRubricDefaults}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Standar PDF
+              </button>
+              <button
+                type="submit"
+                disabled={savingRubric}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] whitespace-nowrap disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingRubric ? 'Menyimpan...' : 'Simpan Perubahan Rubrik'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Judul Lembar Pemantauan</label>
+              <input
+                type="text"
+                value={rubricDraft.title}
+                onChange={(e) => setRubricDraft((p) => ({ ...p, title: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Subjudul / Keterangan</label>
+              <input
+                type="text"
+                value={rubricDraft.subtitle}
+                onChange={(e) => setRubricDraft((p) => ({ ...p, subtitle: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Daftar Indikator Perilaku ({rubricDraft.indicators.length})
+              </h3>
+              <button
+                type="button"
+                onClick={handleAddIndicator}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1B365D] border border-[#1B365D] rounded-lg hover:bg-slate-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah Indikator
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {rubricDraft.indicators.map((ind, idx) => (
+                <div
+                  key={ind.id}
+                  className="p-4 border border-slate-200 rounded-lg bg-slate-50/50 grid grid-cols-1 lg:grid-cols-12 gap-3 items-start"
+                >
+                  <div className="lg:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      #{idx + 1} Nilai Kebopkrian
+                    </label>
+                    <select
+                      value={ind.valueName}
+                      onChange={(e) => {
+                        const updated = [...rubricDraft.indicators];
+                        updated[idx] = { ...ind, valueName: e.target.value };
+                        setRubricDraft((p) => ({ ...p, indicators: updated }));
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded bg-white"
+                    >
+                      <option value="KASIH">KASIH</option>
+                      <option value="INTEGRITAS">INTEGRITAS</option>
+                      <option value="PELAYANAN YANG TULUS">PELAYANAN YANG TULUS</option>
+                    </select>
+                  </div>
+
+                  <div className="lg:col-span-5">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Indikator Perilaku Utama
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={ind.description}
+                      onChange={(e) => {
+                        const updated = [...rubricDraft.indicators];
+                        updated[idx] = { ...ind, description: e.target.value };
+                        setRubricDraft((p) => ({ ...p, indicators: updated }));
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                    />
+                  </div>
+
+                  <div className="lg:col-span-4">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Konteks Pengamatan Sekolah
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={ind.schoolContext}
+                      onChange={(e) => {
+                        const updated = [...rubricDraft.indicators];
+                        updated[idx] = { ...ind, schoolContext: e.target.value };
+                        setRubricDraft((p) => ({ ...p, indicators: updated }));
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                    />
+                  </div>
+
+                  <div className="lg:col-span-1 flex lg:justify-end pt-5">
+                    <button
+                      type="button"
+                      disabled={rubricDraft.indicators.length <= 1}
+                      onClick={() => {
+                        setRubricDraft((p) => ({
+                          ...p,
+                          indicators: p.indicators.filter((_, i) => i !== idx),
+                        }));
+                      }}
+                      title="Hapus Indikator"
+                      className="p-2 text-red-600 hover:bg-red-50 rounded border border-red-200 disabled:opacity-30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* MODAL: EDIT / VERIFY USER */}
+      {editingUser && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Verifikasi & Edit Data Pengguna
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingUser(null)}
+                className="p-1 text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveUser} className="space-y-4 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Email Terdaftar</label>
+                <input
+                  type="text"
+                  value={editingUser.email}
+                  disabled
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-100 border border-slate-200 rounded-lg text-slate-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap</label>
+                <input
+                  type="text"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Peran Aktif</label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value as UserRole)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="orangtua">Orang Tua / Wali</option>
+                    <option value="guru">Guru Kelas</option>
+                    <option value="admin">Admin Sekolah</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Status Verifikasi</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as VerificationStatus)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="verified">Terverifikasi (Aktif)</option>
+                    <option value="pending">Menunggu Verifikasi</option>
+                    <option value="rejected">Ditolak / Revisi</option>
+                  </select>
+                </div>
+              </div>
+
+              {editRole === 'guru' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Pilih Kelas yang Diampu Guru
+                  </label>
+                  <div className="grid grid-cols-4 gap-2 p-3 border border-slate-200 rounded-lg bg-slate-50">
+                    {classList.map((c) => {
+                      const checked = editClasses.includes(c.id);
+                      return (
+                        <label key={c.id} className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setEditClasses((prev) => [...prev, c.id]);
+                              } else {
+                                setEditClasses((prev) => prev.filter((id) => id !== c.id));
+                              }
+                            }}
+                          />
+                          <span>{c.id}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {editRole === 'orangtua' && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Kelas Siswa</label>
+                      <select
+                        value={editClasses[0] || '1A'}
+                        onChange={(e) => setEditClasses([e.target.value])}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                      >
+                        {classList.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Hubungan</label>
+                      <input
+                        type="text"
+                        value={editRelationship}
+                        onChange={(e) => setEditRelationship(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap Siswa</label>
+                    <input
+                      type="text"
+                      value={editStudentName}
+                      onChange={(e) => setEditStudentName(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </>
+              )}
+
+              {editRole === 'guru' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">NIP / Kode Guru</label>
+                  <input
+                    type="text"
+                    value={editNipOrId}
+                    onChange={(e) => setEditNipOrId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              )}
+
+              {editStatus === 'rejected' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Alasan Penolakan / Catatan Perbaikan
+                  </label>
+                  <input
+                    type="text"
+                    value={editRejectionReason}
+                    onChange={(e) => setEditRejectionReason(e.target.value)}
+                    placeholder="Contoh: Nama siswa tidak sesuai daftar kelas"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingUser}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] disabled:opacity-50"
+                >
+                  {savingUser ? 'Menyimpan...' : 'Simpan & Sinkronkan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD / EDIT STUDENT */}
+      {studentModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                {editingStudent ? 'Edit Data Siswa' : 'Tambah Siswa Baru'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setStudentModalOpen(false)}
+                className="p-1 text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStudent} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap Siswa</label>
+                <input
+                  type="text"
+                  value={stuName}
+                  onChange={(e) => setStuName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Kelas</label>
+                  <select
+                    value={stuClass}
+                    onChange={(e) => setStuClass(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    {classList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">No. Absen / NIS</label>
+                  <input
+                    type="text"
+                    value={stuNumber}
+                    onChange={(e) => setStuNumber(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Tautkan Akun Orang Tua (opsional)</label>
+                <select
+                  value={stuParentUid}
+                  onChange={(e) => {
+                    const uid = e.target.value;
+                    setStuParentUid(uid);
+                    const p = verifiedParents.find((u) => u.uid === uid);
+                    if (p) setStuParentName(p.fullName);
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">-- Belum ditautkan ke akun Google --</option>
+                  {verifiedParents.map((p) => (
+                    <option key={p.uid} value={p.uid}>
+                      {p.fullName} ({p.email})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Nama Orang Tua/Wali</label>
+                  <input
+                    type="text"
+                    value={stuParentName}
+                    onChange={(e) => setStuParentName(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Hubungan</label>
+                  <input
+                    type="text"
+                    value={stuRel}
+                    onChange={(e) => setStuRel(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setStudentModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingStudent}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] disabled:opacity-50"
+                >
+                  {savingStudent ? 'Menyimpan...' : 'Simpan Data Siswa'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM DELETE ASSESSMENT */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-6 h-6 text-red-700 shrink-0" />
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Hapus Data Penilaian?</h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  Anda akan menghapus data penilaian harian milik <strong>{deleteTarget.studentName}</strong> tanggal <span className="font-mono">{deleteTarget.date}</span>. Tindakan ini dicatat dalam log audit integritas.
+                </p>
+              </div>
+            </div>
+            <form onSubmit={handleConfirmDeleteAssessment} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Alasan Penghapusan / Ketidaksesuaian
+                </label>
+                <input
+                  type="text"
+                  value={deleteReason}
+                  onChange={(e) => setDeleteReason(e.target.value)}
+                  placeholder="Contoh: Ditemukan ketidaksesuaian pengisian"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800"
+                >
+                  Hapus Permanen
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
