@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Search, Users } from 'lucide-react';
+import { Calendar, CheckCircle2, FileText, Search, Users } from 'lucide-react';
 import {
   computeChecklistSummary,
   getIsoWeekNumber,
@@ -13,6 +13,7 @@ import {
   WeeklyReflection,
 } from '../types';
 import { ChecklistTable } from './ChecklistTable';
+import { MonthlyClassReport } from './MonthlyClassReport';
 
 interface TeacherDashboardProps {
   profile: UserProfile;
@@ -38,11 +39,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [selectedDate, setSelectedDate] = useState<string>(getTodayIsoDate());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [showMonthlyModal, setShowMonthlyModal] = useState(false);
+
+  const activeClassId = selectedClass || assignedClasses[0] || '';
 
   const classStudents = useMemo(() => {
-    const activeCls = selectedClass || assignedClasses[0] || '';
     return students
-      .filter((s) => s.classId === activeCls)
+      .filter((s) => s.classId === activeClassId)
       .filter((s) => {
         if (!searchQuery.trim()) return true;
         const q = searchQuery.toLowerCase();
@@ -52,7 +55,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         );
       })
       .sort((a, b) => a.studentName.localeCompare(b.studentName));
-  }, [students, selectedClass, assignedClasses, searchQuery]);
+  }, [students, activeClassId, searchQuery]);
 
   const activeStudent = useMemo(() => {
     return (
@@ -128,7 +131,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Toolbar: Class Selection & Date */}
+      {/* Top Toolbar: Class Selection, Date & Monthly Report PDF Button */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -139,7 +142,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span>Data Terisolasi Berdasarkan Kelas Terhubung</span>
           </div>
           <h1 className="text-xl font-bold text-slate-900">
-            Pemantauan Siswa Kelas {selectedClass || assignedClasses[0]}
+            Pemantauan Siswa Kelas {activeClassId}
           </h1>
         </div>
 
@@ -147,7 +150,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           {/* Class Segmented Selector */}
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
             {assignedClasses.map((cls) => {
-              const isActive = (selectedClass || assignedClasses[0]) === cls;
+              const isActive = activeClassId === cls;
               return (
                 <button
                   key={cls}
@@ -177,13 +180,22 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               className="text-sm font-mono text-slate-800 focus:outline-none tabular-nums"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowMonthlyModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shadow-sm"
+          >
+            <FileText className="w-4 h-4" />
+            Unduh Laporan Bulanan (PDF)
+          </button>
         </div>
       </div>
 
       {/* Class Summary Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 no-print">
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">Total Siswa Kelas {selectedClass || assignedClasses[0]}</p>
+          <p className="text-xs text-slate-500">Total Siswa Kelas {activeClassId}</p>
           <p className="text-2xl font-bold font-mono text-slate-900 mt-1 tabular-nums">
             {classStats.total}
           </p>
@@ -213,7 +225,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Daftar Siswa & Orang Tua — Kelas {selectedClass || assignedClasses[0]}
+              Daftar Siswa & Orang Tua — Kelas {activeClassId}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Pilih siswa untuk mengisi ceklis harian guru dan melihat sinkronisasi laporan orang tua secara real-time.
@@ -233,7 +245,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
         {classStudents.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            Belum ada siswa terdaftar di Kelas {selectedClass || assignedClasses[0]}. Siswa dan orang tua yang telah diverifikasi Admin pada kelas ini akan otomatis tampil di sini.
+            Belum ada siswa terdaftar di Kelas {activeClassId}. Siswa dan orang tua yang telah diverifikasi Admin pada kelas ini akan otomatis tampil di sini.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -331,6 +343,18 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           assessment={activeAssessment}
           weekAssessments={activeWeekAssessments}
           reflection={activeReflection}
+        />
+      )}
+
+      {/* Monthly Report PDF Modal */}
+      {showMonthlyModal && (
+        <MonthlyClassReport
+          profile={profile}
+          classId={activeClassId}
+          students={students}
+          assessments={assessments}
+          rubric={rubric}
+          onClose={() => setShowMonthlyModal(false)}
         />
       )}
     </div>
