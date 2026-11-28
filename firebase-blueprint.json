@@ -231,6 +231,51 @@
         "severity",
         "createdAt"
       ]
+    },
+    "EmailInvite": {
+      "title": "EmailInvite",
+      "description": "Admin-created user invitation linking pre-provisioned profile, classes, and student to Google sign-in.",
+      "type": "object",
+      "properties": {
+        "inviteKey": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "preUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["pending", "orangtua", "guru", "admin"] },
+        "requestedRole": { "type": "string", "enum": ["orangtua", "guru", "admin"] },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "assignedClasses": { "type": "array" },
+        "requestedClass": { "type": "string", "maxLength": 20 },
+        "requestedStudentName": { "type": "string", "maxLength": 120 },
+        "relationship": { "type": "string", "maxLength": 40 },
+        "nipOrId": { "type": "string", "maxLength": 40 },
+        "linkedStudentId": { "type": "string", "maxLength": 128 },
+        "linkedStudentIds": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "inviteKey",
+        "email",
+        "preUserId",
+        "fullName",
+        "role",
+        "requestedRole",
+        "status",
+        "assignedClasses",
+        "requestedClass",
+        "requestedStudentName",
+        "relationship",
+        "nipOrId",
+        "linkedStudentId",
+        "linkedStudentIds",
+        "createdBy",
+        "claimedUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -241,6 +286,10 @@
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "User registration and verification profiles (PII isolated to owner and admin)."
+    },
+    "/email_invites/{inviteKey}": {
+      "schema": { "$ref": "#/entities/EmailInvite" },
+      "description": "Admin pre-created user invitations claimed on verified Google sign-in."
     },
     "/classes/{classId}": {
       "schema": { "$ref": "#/entities/ClassRoom" },

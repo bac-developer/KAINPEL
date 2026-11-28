@@ -23,6 +23,10 @@ service cloud.firestore {
       return isBootstrappedAdmin() || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function myInviteKey() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -75,6 +79,39 @@ service cloud.firestore {
         data.nipOrId is string && data.nipOrId.size() <= 40 &&
         data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
         data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmailInvite(data) {
+      return data.keys().hasAll([
+          'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
+          'status', 'assignedClasses', 'requestedClass', 'requestedStudentName',
+          'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
+          'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
+          'status', 'assignedClasses', 'requestedClass', 'requestedStudentName',
+          'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
+          'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.inviteKey) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        isValidId(data.preUserId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.role in ['pending', 'orangtua', 'guru', 'admin'] &&
+        data.requestedRole in ['orangtua', 'guru', 'admin'] &&
+        data.status in ['pending', 'verified', 'rejected'] &&
+        isValidStringList(data.assignedClasses, 12) &&
+        data.requestedClass is string && data.requestedClass.size() <= 20 &&
+        data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
+        data.relationship is string && data.relationship.size() <= 40 &&
+        data.nipOrId is string && data.nipOrId.size() <= 40 &&
+        data.linkedStudentId is string && data.linkedStudentId.size() <= 128 &&
+        isValidStringList(data.linkedStudentIds, 100) &&
+        isValidId(data.createdBy) &&
+        data.claimedUid is string && data.claimedUid.size() <= 128 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -225,7 +262,18 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || (isEmailVerified() && request.auth.uid == uid));
       allow list: if isBootstrappedAdmin();
-      allow create: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == uid && incoming().createdAt == request.time;
+      allow create: if isValidId(uid) && isValidAdminRecord(incoming()) && incoming().uid == uid && incoming().createdAt == request.time && (
+        isAdmin() ||
+        (
+          isEmailVerified() &&
+          uid == request.auth.uid &&
+          exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.role == 'admin' &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.status == 'verified' &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.claimedUid == ''
+        )
+      );
       allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
     }
@@ -236,13 +284,30 @@ service cloud.firestore {
       allow list: if isBootstrappedAdmin();
       allow create: if isValidId(uid) && isEmailVerified() && isValidUserProfile(incoming()) &&
         incoming().uid == uid &&
-        incoming().uid == request.auth.uid &&
-        incoming().email == request.auth.token.email &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'verified') ||
-          (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '')
+          isAdmin() ||
+          (
+            incoming().uid == request.auth.uid &&
+            incoming().email == request.auth.token.email &&
+            (
+              (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'verified') ||
+              (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '')
+            )
+          ) ||
+          (
+            incoming().uid == request.auth.uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.claimedUid == '' &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+            incoming().role == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.role &&
+            incoming().requestedRole == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.requestedRole &&
+            incoming().status == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.status &&
+            incoming().assignedClasses == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.assignedClasses &&
+            getAfter(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.claimedUid == request.auth.uid
+          )
         );
       allow update: if isValidId(uid) && isEmailVerified() && isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
@@ -262,7 +327,53 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'requestedRole', 'requestedClass', 'requestedStudentName', 'relationship', 'nipOrId', 'status', 'rejectionReason', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isValidId(uid) && (
+        (isAdmin() && uid != request.auth.uid) ||
+        (
+          isEmailVerified() &&
+          uid.matches('^pre_.*') &&
+          existing().email.lower() == request.auth.token.email.lower() &&
+          exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.preUserId == uid &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        )
+      );
+    }
+
+    // 2b. Email Invites Collection (Admin pre-added users)
+    match /email_invites/{inviteKey} {
+      allow get: if isValidId(inviteKey) && (
+        isAdmin() ||
+        (
+          isEmailVerified() &&
+          inviteKey == myInviteKey() &&
+          (resource == null || existing().email == request.auth.token.email.lower())
+        )
+      );
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(inviteKey) && isAdmin() && isValidEmailInvite(incoming()) &&
+        incoming().inviteKey == inviteKey &&
+        incoming().claimedUid == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteKey) && isEmailVerified() && isValidEmailInvite(incoming()) &&
+        incoming().inviteKey == existing().inviteKey &&
+        incoming().email == existing().email &&
+        incoming().preUserId == existing().preUserId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            inviteKey == myInviteKey() &&
+            existing().email == request.auth.token.email.lower() &&
+            existing().claimedUid == '' &&
+            incoming().claimedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(inviteKey) && isAdmin();
     }
 
     // 3. Classes Collection (Non-PII school catalog)
@@ -270,7 +381,22 @@ service cloud.firestore {
       allow get: if isValidId(classId) && isSignedIn();
       allow list: if isSignedIn();
       allow create: if isValidId(classId) && isAdmin() && isValidClassRoom(incoming()) && incoming().id == classId && incoming().updatedAt == request.time;
-      allow update: if isValidId(classId) && isAdmin() && isValidClassRoom(incoming()) && incoming().id == existing().id && incoming().updatedAt == request.time;
+      allow update: if isValidId(classId) && isValidClassRoom(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isEmailVerified() &&
+            exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.role == 'guru' &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.status == 'verified' &&
+            classId in get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.assignedClasses &&
+            request.auth.uid in incoming().teacherUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['teacherUids', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(classId) && isAdmin();
     }
 
@@ -278,7 +404,21 @@ service cloud.firestore {
     match /students/{studentId} {
       allow get: if isValidId(studentId) && (
         isAdmin() ||
-        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids))
+        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)) ||
+        (
+          isEmailVerified() &&
+          exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.claimedUid == '' &&
+          (
+            existing().parentUid == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.preUserId ||
+            (
+              get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.role == 'guru' &&
+              get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.status == 'verified' &&
+              existing().classId in get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.assignedClasses
+            )
+          )
+        )
       );
       allow list: if isBootstrappedAdmin() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
@@ -287,10 +427,31 @@ service cloud.firestore {
         incoming().id == studentId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+      allow update: if isValidId(studentId) && isEmailVerified() && isValidStudent(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+            (
+              (
+                existing().parentUid == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.preUserId &&
+                incoming().parentUid == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['parentUid', 'updatedAt'])
+              ) ||
+              (
+                get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.role == 'guru' &&
+                get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.status == 'verified' &&
+                existing().classId in get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.assignedClasses &&
+                request.auth.uid in incoming().teacherUids &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['teacherUids', 'updatedAt'])
+              )
+            )
+          )
+        );
       allow delete: if isValidId(studentId) && isAdmin();
     }
 

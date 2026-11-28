@@ -30,6 +30,7 @@ import {
   ActivitySeverity,
   ClassRoom,
   DailyAssessment,
+  EmailInvite,
   RubricConfig,
   Student,
   UserProfile,
@@ -46,6 +47,15 @@ function clampStr(val: string | undefined | null, maxLen: number): string {
 function sanitizeId(id: string): string {
   const cleaned = id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, VALIDATION_LIMITS.ID_MAX);
   return cleaned || `id_${Date.now()}`;
+}
+
+export function emailToInviteKey(email: string): string {
+  const cleaned = email
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '_')
+    .slice(0, VALIDATION_LIMITS.ID_MAX);
+  return cleaned || `invite_${Date.now()}`;
 }
 
 export async function logActivity(params: {
@@ -339,6 +349,7 @@ export async function adminVerifyOrUpdateUser(params: {
         : u
     );
 
+    let linkedStudentIdForInvite = '';
     if (params.newRole === 'orangtua' && params.newStatus === 'verified') {
       const targetClassId = cleanClasses[0] || params.targetUser.requestedClass || '1A';
       const teacherUids = updatedUsersList
@@ -350,6 +361,7 @@ export async function adminVerifyOrUpdateUser(params: {
       const stuName = clampStr(params.newStudentName || params.targetUser.requestedStudentName || 'Siswa Baru', VALIDATION_LIMITS.NAME_MAX);
 
       if (linkedStudent) {
+        linkedStudentIdForInvite = linkedStudent.id;
         await updateDoc(doc(db, 'students', linkedStudent.id), {
           studentName: stuName,
           classId: targetClassId,
@@ -360,6 +372,7 @@ export async function adminVerifyOrUpdateUser(params: {
         });
       } else {
         const studentId = sanitizeId(`stu_${params.targetUser.uid.slice(0, 16)}_${Date.now().toString(36)}`);
+        linkedStudentIdForInvite = studentId;
         await setDoc(doc(db, 'students', studentId), {
           id: studentId,
           studentName: stuName,
@@ -373,6 +386,40 @@ export async function adminVerifyOrUpdateUser(params: {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+      }
+    }
+
+    if (params.targetUser.uid.startsWith('pre_')) {
+      const inviteKey = emailToInviteKey(params.targetUser.email);
+      const inviteRef = doc(db, 'email_invites', inviteKey);
+      const inviteSnap = await getDoc(inviteRef);
+      if (inviteSnap.exists()) {
+        const inviteData = inviteSnap.data() as EmailInvite;
+        if (!inviteData.claimedUid) {
+          const linkedIds =
+            params.newRole === 'orangtua' && linkedStudentIdForInvite
+              ? [linkedStudentIdForInvite]
+              : params.newRole === 'guru' && params.newStatus === 'verified'
+              ? params.existingStudents
+                  .filter((s) => cleanClasses.includes(s.classId))
+                  .map((s) => s.id)
+                  .slice(0, 100)
+              : [];
+          await updateDoc(inviteRef, {
+            fullName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
+            role: params.newRole,
+            requestedRole: params.newRole === 'pending' ? params.targetUser.requestedRole : params.newRole,
+            status: params.newStatus,
+            assignedClasses: cleanClasses,
+            requestedClass: cleanClasses[0] || params.targetUser.requestedClass,
+            requestedStudentName: clampStr(params.newStudentName, VALIDATION_LIMITS.NAME_MAX),
+            relationship: clampStr(params.newRelationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
+            nipOrId: clampStr(params.newNipOrId, VALIDATION_LIMITS.NIP_MAX),
+            linkedStudentId: linkedStudentIdForInvite || inviteData.linkedStudentId,
+            linkedStudentIds: linkedIds,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
     }
 
@@ -390,6 +437,309 @@ export async function adminVerifyOrUpdateUser(params: {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminCreateUser(params: {
+  adminUid: string;
+  adminName: string;
+  email: string;
+  fullName: string;
+  role: 'orangtua' | 'guru' | 'admin';
+  status: VerificationStatus;
+  assignedClasses: string[];
+  studentName: string;
+  relationship: string;
+  nipOrId: string;
+  allUsers: UserProfile[];
+  existingStudents: Student[];
+}) {
+  const normalizedEmail = clampStr(params.email, VALIDATION_LIMITS.EMAIL_MAX).toLowerCase();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error('Masukkan alamat email Google yang valid.');
+  }
+  const cleanName = clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX);
+  if (cleanName.length < 2) {
+    throw new Error('Nama lengkap minimal 2 karakter.');
+  }
+  if (params.allUsers.some((u) => u.email.trim().toLowerCase() === normalizedEmail)) {
+    throw new Error('Email tersebut sudah terdaftar pada daftar pengguna.');
+  }
+
+  const preUserId = sanitizeId(`pre_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const inviteKey = emailToInviteKey(normalizedEmail);
+  const path = `users/${preUserId}`;
+
+  const cleanClasses =
+    params.role === 'orangtua'
+      ? [params.assignedClasses[0] || '1A']
+      : params.role === 'guru'
+      ? params.assignedClasses.length > 0
+        ? params.assignedClasses.slice(0, 12)
+        : ['1A']
+      : [];
+  const effectiveRole: UserRole = params.status === 'verified' ? params.role : 'pending';
+  const targetClassId = cleanClasses[0] || '1A';
+  const cleanStudentName =
+    params.role === 'orangtua' ? clampStr(params.studentName, VALIDATION_LIMITS.NAME_MAX) : '';
+  const cleanRelationship =
+    params.role === 'orangtua'
+      ? clampStr(params.relationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX)
+      : '';
+  const cleanNip =
+    params.role === 'guru'
+      ? clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX)
+      : params.role === 'admin'
+      ? clampStr(params.nipOrId || 'ADMIN', VALIDATION_LIMITS.NIP_MAX)
+      : '';
+
+  try {
+    const newUserPayload = {
+      uid: preUserId,
+      email: normalizedEmail,
+      fullName: cleanName,
+      role: effectiveRole,
+      requestedRole: params.role,
+      status: params.status,
+      assignedClasses: cleanClasses,
+      requestedClass: params.role === 'admin' ? '' : targetClassId,
+      requestedStudentName: cleanStudentName,
+      relationship: cleanRelationship,
+      nipOrId: cleanNip,
+      rejectionReason: '',
+      verifiedBy: params.status === 'verified' ? params.adminUid : '',
+    };
+
+    await setDoc(doc(db, 'users', preUserId), {
+      ...newUserPayload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const updatedUsersList: UserProfile[] = [
+      ...params.allUsers,
+      {
+        ...newUserPayload,
+        createdAt: null,
+        updatedAt: null,
+      },
+    ];
+
+    let linkedStudentId = '';
+    let linkedStudentIds: string[] = [];
+
+    if (effectiveRole === 'orangtua' && params.status === 'verified') {
+      const teacherUids = updatedUsersList
+        .filter((u) => u.role === 'guru' && u.status === 'verified' && u.assignedClasses.includes(targetClassId))
+        .map((u) => u.uid)
+        .slice(0, 10);
+      const studentId = sanitizeId(`stu_${preUserId.slice(0, 16)}_${Date.now().toString(36)}`);
+      const stuName = cleanStudentName || `Siswa (${cleanName})`;
+
+      await setDoc(doc(db, 'students', studentId), {
+        id: studentId,
+        studentName: stuName,
+        studentNumber: '',
+        classId: targetClassId,
+        parentUid: preUserId,
+        parentName: cleanName,
+        relationship: cleanRelationship || 'Orang Tua/Wali',
+        teacherUids,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      linkedStudentId = studentId;
+      linkedStudentIds = [studentId];
+
+      // Keep unclaimed guru invites for this class up to date with the new studentId
+      const preTeachers = updatedUsersList.filter(
+        (u) => u.uid.startsWith('pre_') && u.role === 'guru' && u.status === 'verified' && u.assignedClasses.includes(targetClassId)
+      );
+      for (const preGuru of preTeachers) {
+        const gInviteRef = doc(db, 'email_invites', emailToInviteKey(preGuru.email));
+        const gInviteSnap = await getDoc(gInviteRef);
+        if (gInviteSnap.exists()) {
+          const gData = gInviteSnap.data() as EmailInvite;
+          if (!gData.claimedUid && !gData.linkedStudentIds.includes(studentId) && gData.linkedStudentIds.length < 100) {
+            await updateDoc(gInviteRef, {
+              linkedStudentIds: [...gData.linkedStudentIds, studentId],
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    } else if (effectiveRole === 'guru' && params.status === 'verified') {
+      linkedStudentIds = params.existingStudents
+        .filter((s) => cleanClasses.includes(s.classId))
+        .map((s) => s.id)
+        .slice(0, 100);
+    }
+
+    await setDoc(doc(db, 'email_invites', inviteKey), {
+      inviteKey,
+      email: normalizedEmail,
+      preUserId,
+      fullName: cleanName,
+      role: effectiveRole,
+      requestedRole: params.role,
+      status: params.status,
+      assignedClasses: cleanClasses,
+      requestedClass: params.role === 'admin' ? '' : targetClassId,
+      requestedStudentName: cleanStudentName,
+      relationship: cleanRelationship,
+      nipOrId: cleanNip,
+      linkedStudentId,
+      linkedStudentIds,
+      createdBy: params.adminUid,
+      claimedUid: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (effectiveRole === 'guru' && params.status === 'verified') {
+      await syncClassTeacherAssignments(updatedUsersList);
+    }
+
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: cleanClasses.join(', '),
+      actionType: 'USER_CREATED_BY_ADMIN',
+      targetType: 'user',
+      targetId: preUserId,
+      summary: `Admin menambahkan pengguna baru ${cleanName} (${normalizedEmail}) sebagai ${params.role} (${params.status}) untuk kelas ${cleanClasses.join(', ') || '-'}.`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function checkAndClaimEmailInvite(firebaseUser: {
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+  displayName: string | null;
+}): Promise<boolean> {
+  if (!firebaseUser.email || !firebaseUser.emailVerified) return false;
+  const inviteKey = emailToInviteKey(firebaseUser.email);
+  const invitePath = `email_invites/${inviteKey}`;
+
+  try {
+    const inviteRef = doc(db, 'email_invites', inviteKey);
+    const inviteSnap = await getDoc(inviteRef);
+    if (!inviteSnap.exists()) return false;
+
+    const invite = inviteSnap.data() as EmailInvite;
+    if (invite.claimedUid && invite.claimedUid !== '') return false;
+
+    const batch = writeBatch(db);
+
+    batch.set(doc(db, 'users', firebaseUser.uid), {
+      uid: firebaseUser.uid,
+      email: invite.email,
+      fullName: invite.fullName,
+      role: invite.role,
+      requestedRole: invite.requestedRole,
+      status: invite.status,
+      assignedClasses: invite.assignedClasses,
+      requestedClass: invite.requestedClass,
+      requestedStudentName: invite.requestedStudentName,
+      relationship: invite.relationship,
+      nipOrId: invite.nipOrId,
+      rejectionReason: '',
+      verifiedBy: invite.createdBy,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.update(inviteRef, {
+      claimedUid: firebaseUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (invite.preUserId.startsWith('pre_')) {
+      batch.delete(doc(db, 'users', invite.preUserId));
+    }
+
+    if (invite.role === 'admin' && invite.status === 'verified') {
+      batch.set(doc(db, 'admins', firebaseUser.uid), {
+        uid: firebaseUser.uid,
+        email: invite.email,
+        displayName: invite.fullName,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (invite.role === 'orangtua' && invite.linkedStudentId) {
+      const stuRef = doc(db, 'students', invite.linkedStudentId);
+      const stuSnap = await getDoc(stuRef);
+      if (stuSnap.exists()) {
+        const stuData = stuSnap.data() as Student;
+        if (stuData.parentUid === invite.preUserId) {
+          batch.update(stuRef, {
+            parentUid: firebaseUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    if (invite.role === 'guru' && invite.status === 'verified') {
+      for (const classId of invite.assignedClasses) {
+        const classRef = doc(db, 'classes', classId);
+        const classSnap = await getDoc(classRef);
+        if (classSnap.exists()) {
+          const cData = classSnap.data() as ClassRoom;
+          const nextTeacherUids = [
+            ...cData.teacherUids.filter((id) => id !== invite.preUserId && id !== firebaseUser.uid),
+            firebaseUser.uid,
+          ].slice(0, 10);
+          batch.update(classRef, {
+            teacherUids: nextTeacherUids,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      for (const stuId of invite.linkedStudentIds) {
+        const stuRef = doc(db, 'students', stuId);
+        const stuSnap = await getDoc(stuRef);
+        if (stuSnap.exists()) {
+          const sData = stuSnap.data() as Student;
+          if (invite.assignedClasses.includes(sData.classId)) {
+            const nextTeacherUids = [
+              ...sData.teacherUids.filter((id) => id !== invite.preUserId && id !== firebaseUser.uid),
+              firebaseUser.uid,
+            ].slice(0, 10);
+            batch.update(stuRef, {
+              teacherUids: nextTeacherUids,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    }
+
+    await batch.commit();
+
+    await logActivity({
+      actorUid: firebaseUser.uid,
+      actorName: invite.fullName,
+      actorRole: invite.role,
+      actorClass: invite.assignedClasses.join(', '),
+      actionType: 'INVITE_CLAIMED',
+      targetType: 'user',
+      targetId: firebaseUser.uid,
+      summary: `${invite.fullName} (${invite.email}) masuk pertama kali dan menautkan akun yang ditambahkan Admin.`,
+    });
+
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, invitePath);
+    return false;
   }
 }
 
@@ -441,6 +791,24 @@ export async function adminSaveStudent(params: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    }
+
+    // Keep unclaimed guru invites for this class synced with the student ID
+    const preTeachers = params.allUsers.filter(
+      (u) => u.uid.startsWith('pre_') && u.role === 'guru' && u.status === 'verified' && u.assignedClasses.includes(params.classId)
+    );
+    for (const preGuru of preTeachers) {
+      const gInviteRef = doc(db, 'email_invites', emailToInviteKey(preGuru.email));
+      const gInviteSnap = await getDoc(gInviteRef);
+      if (gInviteSnap.exists()) {
+        const gData = gInviteSnap.data() as EmailInvite;
+        if (!gData.claimedUid && !gData.linkedStudentIds.includes(id) && gData.linkedStudentIds.length < 100) {
+          await updateDoc(gInviteRef, {
+            linkedStudentIds: [...gData.linkedStudentIds, id],
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
     }
 
     await logActivity({

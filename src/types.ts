@@ -42,6 +42,27 @@ export interface UserProfile {
   updatedAt: Timestamp | null;
 }
 
+export interface EmailInvite {
+  inviteKey: string;
+  email: string;
+  preUserId: string;
+  fullName: string;
+  role: UserRole;
+  requestedRole: RequestedRole;
+  status: VerificationStatus;
+  assignedClasses: string[];
+  requestedClass: string;
+  requestedStudentName: string;
+  relationship: string;
+  nipOrId: string;
+  linkedStudentId: string;
+  linkedStudentIds: string[];
+  createdBy: string;
+  claimedUid: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
 export interface ClassRoom {
   id: string;
   name: string;

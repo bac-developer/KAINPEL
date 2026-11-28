@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { LogOut } from 'lucide-react';
@@ -12,6 +12,7 @@ import {
   DEFAULT_REFLECTION_PROMPTS,
 } from './constants/rubricDefaults';
 import {
+  checkAndClaimEmailInvite,
   ensureAdminBootstrap,
   logActivity,
   subscribeActivityLogs,
@@ -64,6 +65,7 @@ function MainApp() {
   const [assessments, setAssessments] = useState<DailyAssessment[]>([]);
   const [reflections, setReflections] = useState<WeeklyReflection[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const claimedAttemptedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -77,6 +79,7 @@ function MainApp() {
         });
       }
       if (!user) {
+        claimedAttemptedUidRef.current = null;
         setUserProfile(null);
         setProfileLoading(false);
       }
@@ -89,7 +92,28 @@ function MainApp() {
     if (!authReady || !firebaseUser) return;
 
     setProfileLoading(true);
-    const unsubProfile = subscribeMyProfile(firebaseUser.uid, (prof) => {
+    const unsubProfile = subscribeMyProfile(firebaseUser.uid, async (prof) => {
+      if (
+        !prof &&
+        firebaseUser.email &&
+        firebaseUser.emailVerified &&
+        claimedAttemptedUidRef.current !== firebaseUser.uid
+      ) {
+        claimedAttemptedUidRef.current = firebaseUser.uid;
+        try {
+          const claimed = await checkAndClaimEmailInvite({
+            uid: firebaseUser.uid,
+            email: firebaseUser.email,
+            emailVerified: firebaseUser.emailVerified,
+            displayName: firebaseUser.displayName,
+          });
+          if (claimed) {
+            return;
+          }
+        } catch (err) {
+          console.warn('Invite claim check failed:', err);
+        }
+      }
       setUserProfile(prof);
       setProfileLoading(false);
     });
