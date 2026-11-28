@@ -22,7 +22,7 @@ import {
 } from '../types';
 
 interface ChecklistTableProps {
-  viewerRole: 'orangtua' | 'guru' | 'admin';
+  viewerRole: 'orangtua' | 'guru' | 'admin' | 'kepala_sekolah';
   actorUid: string;
   actorName: string;
   student: Student;
@@ -149,10 +149,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       setSavingNotes(true);
     }
     try {
+      const writeRole: 'orangtua' | 'guru' | 'admin' =
+        viewerRole === 'kepala_sekolah' ? 'admin' : viewerRole;
       await saveDailyAssessment({
         actorUid,
         actorName,
-        actorRole: viewerRole,
+        actorRole: writeRole,
         student,
         date,
         existing: assessment,
@@ -232,10 +234,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     setReflectionSavedMsg('');
     setReflectionSaveError('');
     try {
+      const writeRole: 'orangtua' | 'guru' | 'admin' =
+        viewerRole === 'kepala_sekolah' ? 'admin' : viewerRole;
       await saveWeeklyReflection({
         actorUid,
         actorName,
-        actorRole: viewerRole,
+        actorRole: writeRole,
         student,
         weekNumber,
         goodBehavior: canEditParent ? goodBehavior : undefined,
@@ -350,26 +354,30 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 ? 'Anda mengisi kolom Orang Tua (Rumah). Kolom Guru (Sekolah) tampil otomatis secara real-time.'
                 : viewerRole === 'guru'
                 ? 'Anda mengisi kolom Guru (Sekolah). Kolom Orang Tua (Rumah) tampil otomatis secara real-time.'
+                : viewerRole === 'kepala_sekolah'
+                ? 'Mode Kepala Sekolah: Menampilkan hasil ceklis Rumah & Sekolah secara real-time (hanya baca).'
                 : 'Mode Admin: Anda dapat mengaudit dan menyunting kolom Orang Tua maupun Guru.'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0 no-print">
-            {dailySaveMsg && !savingNotes && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span>Sudah tersimpan di Cloud</span>
-              </span>
-            )}
-            <button
-              type="button"
-              disabled={savingNotes}
-              onClick={() => void handleSaveNotes(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {savingNotes ? 'Menyimpan ke Cloud...' : 'Simpan Catatan Harian'}
-            </button>
-          </div>
+          {(canEditParent || canEditTeacher) && (
+            <div className="flex flex-wrap items-center gap-3 shrink-0 no-print">
+              {dailySaveMsg && !savingNotes && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sudah tersimpan di Cloud</span>
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={savingNotes}
+                onClick={() => void handleSaveNotes(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingNotes ? 'Menyimpan ke Cloud...' : 'Simpan Catatan Harian'}
+              </button>
+            </div>
+          )}
         </div>
 
         {dailySaveMsg && (
@@ -635,22 +643,24 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
               Bahan percakapan, apresiasi, dan pendampingan karakter bersama antara rumah dan sekolah.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0 no-print">
-            {reflectionSavedMsg && !savingReflection && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-                <span>Sudah tersimpan di Cloud</span>
-              </span>
-            )}
-            <button
-              type="submit"
-              disabled={savingReflection}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {savingReflection ? 'Menyimpan ke Cloud...' : 'Simpan Refleksi Mingguan'}
-            </button>
-          </div>
+          {(canEditParent || canEditTeacher) && (
+            <div className="flex flex-wrap items-center gap-3 shrink-0 no-print">
+              {reflectionSavedMsg && !savingReflection && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sudah tersimpan di Cloud</span>
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={savingReflection}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingReflection ? 'Menyimpan ke Cloud...' : 'Simpan Refleksi Mingguan'}
+              </button>
+            </div>
+          )}
         </div>
 
         {reflectionSavedMsg && (

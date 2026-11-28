@@ -6,6 +6,7 @@ import { DailyAssessment, RubricConfig, Student, UserProfile } from '../types';
 interface MonthlyClassReportProps {
   profile: UserProfile;
   classId: string;
+  teacherName?: string;
   students: Student[];
   assessments: DailyAssessment[];
   rubric: RubricConfig;
@@ -15,6 +16,7 @@ interface MonthlyClassReportProps {
 export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
   profile,
   classId,
+  teacherName,
   students,
   assessments,
   rubric,
@@ -79,7 +81,7 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
   const monthLabel = `${monthNamesId[Number(month)] || month} ${year}`;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div className="print-modal-root fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-2xl max-w-5xl w-full p-6 lg:p-8 space-y-6 max-h-[92vh] flex flex-col shadow-2xl">
         {/* Modal Toolbar (No-Print) */}
         <div className="flex items-center justify-between border-b border-slate-200 pb-4 no-print shrink-0">
@@ -153,7 +155,8 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
             {/* Teacher Info */}
             <div className="grid grid-cols-2 text-xs text-slate-700 bg-slate-50 p-4 rounded-lg border border-slate-200 print:bg-slate-50">
               <div>
-                <span className="font-semibold text-slate-900">Wali / Guru Kelas:</span> {profile.fullName}
+                <span className="font-semibold text-slate-900">Wali / Guru Kelas:</span>{' '}
+                {teacherName || (profile.role === 'guru' ? profile.fullName : `Guru Kelas ${classId}`)}
               </div>
               <div className="text-right">
                 <span className="font-semibold text-slate-900">Jumlah Siswa:</span> {classStudents.length} Anak
@@ -238,7 +241,7 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
                   <p className="text-slate-700">
                     Yogyakarta, {new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
                     <br />
-                    Guru Kelas {classId},
+                    {profile.role === 'kepala_sekolah' ? 'Kepala Sekolah,' : `Guru Kelas ${classId},`}
                   </p>
                   <p className="font-semibold text-slate-900">({profile.fullName})</p>
                 </div>

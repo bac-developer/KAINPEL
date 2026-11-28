@@ -18,6 +18,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CATEGORIES,
   DEFAULT_CLASSES,
   DEFAULT_INDICATORS,
@@ -128,6 +129,57 @@ export async function ensureAdminBootstrap(user: {
     }
 
     await seedInitialSchoolData(user.uid);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+  }
+}
+
+export async function ensurePrincipalBootstrap(user: {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+}) {
+  if (!user.email || user.email.trim().toLowerCase() !== BOOTSTRAPPED_PRINCIPAL_EMAIL) return;
+  const normalizedEmail = user.email.trim().toLowerCase();
+  try {
+    const principalRef = doc(db, 'principals', user.uid);
+    const principalSnap = await getDoc(principalRef);
+    if (!principalSnap.exists()) {
+      await setDoc(principalRef, {
+        uid: user.uid,
+        email: clampStr(normalizedEmail, VALIDATION_LIMITS.EMAIL_MAX),
+        displayName: clampStr(
+          user.displayName || 'Fransiscus Xaverius (Kepala Sekolah)',
+          VALIDATION_LIMITS.NAME_MAX
+        ),
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    const userRef = doc(db, 'users', user.uid);
+    const userSnap = await getDoc(userRef);
+    if (!userSnap.exists()) {
+      await setDoc(userRef, {
+        uid: user.uid,
+        email: clampStr(normalizedEmail, VALIDATION_LIMITS.EMAIL_MAX),
+        fullName: clampStr(
+          user.displayName || 'Fransiscus Xaverius (Kepala Sekolah)',
+          VALIDATION_LIMITS.NAME_MAX
+        ),
+        role: 'kepala_sekolah',
+        requestedRole: 'kepala_sekolah',
+        status: 'verified',
+        assignedClasses: [],
+        requestedClass: '',
+        requestedStudentName: '',
+        relationship: '',
+        nipOrId: 'KEPALA_SEKOLAH',
+        rejectionReason: '',
+        verifiedBy: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
   }
@@ -335,6 +387,13 @@ export async function adminVerifyOrUpdateUser(params: {
         displayName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
         createdAt: serverTimestamp(),
       });
+    } else if (params.newRole === 'kepala_sekolah' && params.newStatus === 'verified') {
+      await setDoc(doc(db, 'principals', params.targetUser.uid), {
+        uid: params.targetUser.uid,
+        email: params.targetUser.email,
+        displayName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
+        createdAt: serverTimestamp(),
+      });
     }
 
     const updatedUsersList = params.allUsers.map((u) =>
@@ -445,7 +504,7 @@ export async function adminCreateUser(params: {
   adminName: string;
   email: string;
   fullName: string;
-  role: 'orangtua' | 'guru' | 'admin';
+  role: 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin';
   status: VerificationStatus;
   assignedClasses: string[];
   studentName: string;
@@ -489,6 +548,8 @@ export async function adminCreateUser(params: {
   const cleanNip =
     params.role === 'guru'
       ? clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX)
+      : params.role === 'kepala_sekolah'
+      ? clampStr(params.nipOrId || 'KEPALA_SEKOLAH', VALIDATION_LIMITS.NIP_MAX)
       : params.role === 'admin'
       ? clampStr(params.nipOrId || 'ADMIN', VALIDATION_LIMITS.NIP_MAX)
       : '';
@@ -502,7 +563,7 @@ export async function adminCreateUser(params: {
       requestedRole: params.role,
       status: params.status,
       assignedClasses: cleanClasses,
-      requestedClass: params.role === 'admin' ? '' : targetClassId,
+      requestedClass: params.role === 'admin' || params.role === 'kepala_sekolah' ? '' : targetClassId,
       requestedStudentName: cleanStudentName,
       relationship: cleanRelationship,
       nipOrId: cleanNip,
@@ -586,7 +647,7 @@ export async function adminCreateUser(params: {
       requestedRole: params.role,
       status: params.status,
       assignedClasses: cleanClasses,
-      requestedClass: params.role === 'admin' ? '' : targetClassId,
+      requestedClass: params.role === 'admin' || params.role === 'kepala_sekolah' ? '' : targetClassId,
       requestedStudentName: cleanStudentName,
       relationship: cleanRelationship,
       nipOrId: cleanNip,
@@ -666,6 +727,13 @@ export async function checkAndClaimEmailInvite(firebaseUser: {
 
     if (invite.role === 'admin' && invite.status === 'verified') {
       batch.set(doc(db, 'admins', firebaseUser.uid), {
+        uid: firebaseUser.uid,
+        email: invite.email,
+        displayName: invite.fullName,
+        createdAt: serverTimestamp(),
+      });
+    } else if (invite.role === 'kepala_sekolah' && invite.status === 'verified') {
+      batch.set(doc(db, 'principals', firebaseUser.uid), {
         uid: firebaseUser.uid,
         email: invite.email,
         displayName: invite.fullName,
@@ -1174,7 +1242,7 @@ export function subscribeAllUsers(cb: (users: UserProfile[]) => void) {
 }
 
 export function subscribeStudentsByRole(uid: string, role: UserRole, cb: (students: Student[]) => void) {
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'kepala_sekolah') {
     return onSnapshot(
       collection(db, 'students'),
       (snap) => cb(snap.docs.map((d) => d.data() as Student)),
@@ -1193,7 +1261,7 @@ export function subscribeStudentsByRole(uid: string, role: UserRole, cb: (studen
 }
 
 export function subscribeAssessmentsByRole(uid: string, role: UserRole, cb: (items: DailyAssessment[]) => void) {
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'kepala_sekolah') {
     return onSnapshot(
       collection(db, 'daily_assessments'),
       (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as DailyAssessment), id: d.id }))),
@@ -1212,7 +1280,7 @@ export function subscribeAssessmentsByRole(uid: string, role: UserRole, cb: (ite
 }
 
 export function subscribeReflectionsByRole(uid: string, role: UserRole, cb: (items: WeeklyReflection[]) => void) {
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'kepala_sekolah') {
     return onSnapshot(
       collection(db, 'weekly_reflections'),
       (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as WeeklyReflection), id: d.id }))),

@@ -2,11 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
   Clock,
+  Eye,
+  EyeOff,
   LogOut,
+  MailCheck,
+  RefreshCw,
   UserPlus,
   XCircle,
 } from 'lucide-react';
-import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_CLASSES } from '../constants/rubricDefaults';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  BOOTSTRAPPED_PRINCIPAL_EMAIL,
+  DEFAULT_CLASSES,
+} from '../constants/rubricDefaults';
 import { registerUserProfile } from '../services/firestoreService';
 import { ClassRoom, UserProfile } from '../types';
 
@@ -17,6 +25,9 @@ interface AuthPortalProps {
   authLoading: boolean;
   authError: string;
   onGoogleLogin: () => Promise<FirebaseUser | null>;
+  onEmailLogin: (email: string, password: string) => Promise<FirebaseUser | null>;
+  onSendVerificationEmail: () => Promise<void>;
+  onReloadVerification: () => Promise<boolean>;
   onLogout: () => Promise<void>;
 }
 
@@ -27,9 +38,18 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   authLoading,
   authError,
   onGoogleLogin,
+  onEmailLogin,
+  onSendVerificationEmail,
+  onReloadVerification,
   onLogout,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState('');
+  const [verifyError, setVerifyError] = useState('');
+  const [verifyBusy, setVerifyBusy] = useState(false);
   const [requestedRole, setRequestedRole] = useState<'orangtua' | 'guru'>('orangtua');
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
   const [requestedClass, setRequestedClass] = useState('1A');
@@ -70,7 +90,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         if (!activeUser) return;
       }
 
-      if (activeUser.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+      const lowerEmail = (activeUser.email || '').trim().toLowerCase();
+      if (
+        lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() ||
+        lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase()
+      ) {
         return;
       }
 
@@ -91,6 +115,117 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       setSubmitting(false);
     }
   };
+
+  const handleEmailPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+    if (!loginEmail.trim() || !loginPassword) {
+      setFormError('Masukkan email dan kata sandi Anda.');
+      return;
+    }
+    await onEmailLogin(loginEmail, loginPassword);
+  };
+
+  // Email verification guard when signed in with Email/Password before verification
+  if (firebaseUser && !firebaseUser.emailVerified) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <header className="bg-white border-b border-slate-200 px-6 lg:px-10 py-4 flex items-center justify-between gap-8">
+          <span className="font-display text-lg font-bold tracking-tight text-[#1B365D] whitespace-nowrap shrink-0">
+            SD BOPKRI Gondolayu
+          </span>
+          <button
+            onClick={onLogout}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+            Keluar
+          </button>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-slate-200 rounded-xl p-8 space-y-5">
+            <div className="flex items-start gap-4">
+              <MailCheck className="w-7 h-7 text-[#1B365D] shrink-0 mt-0.5" />
+              <div>
+                <h1 className="text-xl font-bold text-slate-900">
+                  Verifikasi Email Diperlukan
+                </h1>
+                <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+                  Anda masuk sebagai <span className="font-mono text-slate-900">{firebaseUser.email}</span>, namun alamat email ini belum diverifikasi di Firebase Authentication. Klik tombol di bawah untuk mengirim tautan verifikasi ke kotak masuk Anda.
+                </p>
+              </div>
+            </div>
+
+            {verifyNotice && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">
+                {verifyNotice}
+              </div>
+            )}
+            {verifyError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                {verifyError}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={async () => {
+                  setVerifyNotice('');
+                  setVerifyError('');
+                  setVerifyBusy(true);
+                  try {
+                    await onSendVerificationEmail();
+                    setVerifyNotice(
+                      `Link verifikasi telah dikirim ke ${firebaseUser.email}. Buka email Anda lalu klik tautan tersebut.`
+                    );
+                  } catch (err) {
+                    setVerifyError(
+                      err instanceof Error ? err.message : 'Gagal mengirim email verifikasi.'
+                    );
+                  } finally {
+                    setVerifyBusy(false);
+                  }
+                }}
+                className="flex-1 py-2.5 px-4 bg-[#1B365D] text-white text-xs font-semibold rounded-lg hover:bg-[#142847] disabled:opacity-50"
+              >
+                Kirim Link Verifikasi Email
+              </button>
+              <button
+                type="button"
+                disabled={verifyBusy}
+                onClick={async () => {
+                  setVerifyNotice('');
+                  setVerifyError('');
+                  setVerifyBusy(true);
+                  try {
+                    const ok = await onReloadVerification();
+                    if (!ok) {
+                      setVerifyError(
+                        'Status email masih belum terverifikasi. Pastikan Anda sudah mengeklik tautan di email.'
+                      );
+                    }
+                  } catch (err) {
+                    setVerifyError(
+                      err instanceof Error ? err.message : 'Gagal memeriksa status verifikasi.'
+                    );
+                  } finally {
+                    setVerifyBusy(false);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 border border-slate-300 bg-white text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Saya Sudah Verifikasi
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   // Pending or Rejected Verification View
   if (firebaseUser && userProfile && userProfile.status !== 'verified') {
@@ -405,28 +540,17 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               )}
 
               {!showRegistrationForm ? (
-                <div className="space-y-6">
+                <div className="space-y-5">
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Masuk ke Portal Kebopkrian</h2>
                     <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                      Gunakan akun Google resmi yang telah didaftarkan atau ditambahkan oleh Admin SD BOPKRI Gondolayu.
+                      Masuk menggunakan akun Google sekolah/pribadi atau email & kata sandi yang terdaftar di SD BOPKRI Gondolayu.
                     </p>
                   </div>
 
-                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-                    <p className="text-xs font-bold text-[#1B365D]">
-                      Panduan Akses Warga Sekolah
-                    </p>
-                    <ol className="text-xs text-slate-600 space-y-1.5 list-decimal list-inside leading-relaxed">
-                      <li>Masuk dengan akun Google Anda (Orang Tua/Wali, Guru Kelas, atau Admin).</li>
-                      <li>Jika email Anda sudah ditambahkan Admin, dasbor kelas akan terbuka otomatis.</li>
-                      <li>Untuk akun baru yang belum didaftarkan, lengkapi formulir pendaftaran untuk diverifikasi Admin.</li>
-                    </ol>
-                  </div>
-
-                  {authError && (
+                  {(authError || formError) && (
                     <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 leading-relaxed">
-                      {authError}
+                      {formError || authError}
                     </div>
                   )}
 
@@ -438,6 +562,64 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   >
                     <span>{authLoading ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
                   </button>
+
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-slate-200" />
+                    <span className="shrink mx-3 text-xs text-slate-400">
+                      atau masuk dengan Email & Kata Sandi
+                    </span>
+                    <div className="flex-grow border-t border-slate-200" />
+                  </div>
+
+                  <form onSubmit={handleEmailPasswordSubmit} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Email
+                      </label>
+                      <input
+                        type="email"
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        placeholder="nama@admin.sd.belajar.id"
+                        className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Kata Sandi
+                      </label>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder="Masukkan kata sandi"
+                          className="w-full pl-3 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="w-full py-2.5 px-4 bg-white text-[#1B365D] border border-[#1B365D] text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50"
+                    >
+                      {authLoading ? 'Memverifikasi...' : 'Masuk dengan Email'}
+                    </button>
+                  </form>
 
                   <p className="text-xs text-slate-500 text-center">
                     Belum terdaftar?{' '}

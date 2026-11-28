@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  User as FirebaseUser,
+} from 'firebase/auth';
 import { LogOut } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CATEGORIES,
   DEFAULT_INDICATORS,
   DEFAULT_INSTRUCTIONS,
@@ -12,6 +20,7 @@ import {
 import {
   checkAndClaimEmailInvite,
   ensureAdminBootstrap,
+  ensurePrincipalBootstrap,
   logActivity,
   subscribeActivityLogs,
   subscribeAllUsers,
@@ -35,6 +44,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AuthPortal } from './components/AuthPortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ParentDashboard } from './components/ParentDashboard';
+import { PrincipalDashboard } from './components/PrincipalDashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
 
 function MainApp() {
@@ -69,12 +79,21 @@ function MainApp() {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (user && user.email === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified) {
-        await ensureAdminBootstrap({
-          uid: user.uid,
-          email: user.email,
-          displayName: user.displayName,
-        });
+      if (user && user.emailVerified) {
+        const lowerEmail = (user.email || '').trim().toLowerCase();
+        if (lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+          await ensureAdminBootstrap({
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+          });
+        } else if (lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase()) {
+          await ensurePrincipalBootstrap({
+            uid: user.uid,
+            email: user.email,
+            displayName: user.displayName,
+          });
+        }
       }
       if (!user) {
         claimedAttemptedUidRef.current = null;
@@ -88,6 +107,11 @@ function MainApp() {
   // Subscribe to public/authenticated metadata + own profile
   useEffect(() => {
     if (!authReady || !firebaseUser) return;
+    if (!firebaseUser.emailVerified) {
+      setUserProfile(null);
+      setProfileLoading(false);
+      return;
+    }
 
     setProfileLoading(true);
     const unsubProfile = subscribeMyProfile(firebaseUser.uid, async (prof) => {
@@ -127,7 +151,13 @@ function MainApp() {
 
   // Subscribe to role-scoped collections once verified
   useEffect(() => {
-    if (!authReady || !firebaseUser || !userProfile || userProfile.status !== 'verified') {
+    if (
+      !authReady ||
+      !firebaseUser ||
+      !firebaseUser.emailVerified ||
+      !userProfile ||
+      userProfile.status !== 'verified'
+    ) {
       setAllUsers([]);
       setStudents([]);
       setAssessments([]);
@@ -139,7 +169,7 @@ function MainApp() {
     const role = userProfile.role;
     const unsubs: Array<() => void> = [];
 
-    if (role === 'admin' || role === 'guru' || role === 'orangtua') {
+    if (role === 'admin' || role === 'kepala_sekolah' || role === 'guru' || role === 'orangtua') {
       unsubs.push(subscribeStudentsByRole(firebaseUser.uid, role, setStudents));
       unsubs.push(subscribeAssessmentsByRole(firebaseUser.uid, role, setAssessments));
       unsubs.push(subscribeReflectionsByRole(firebaseUser.uid, role, setReflections));
@@ -155,41 +185,109 @@ function MainApp() {
     };
   }, [authReady, firebaseUser, userProfile]);
 
+  const mapAuthErrorMessage = (err: unknown): string => {
+    const code = (err as { code?: string })?.code;
+    if (code === 'auth/unauthorized-domain') {
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+      return `Domain "${currentHost}" belum masuk daftar Authorized Domains di Firebase Console. Admin sekolah perlu menambahkan domain ini pada menu Firebase Console > Authentication > Settings > Authorized domains.`;
+    }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found'
+    ) {
+      return 'Email atau kata sandi tidak cocok. Pastikan akun sudah dibuat di Firebase Authentication atau gunakan tombol Masuk dengan Google.';
+    }
+    if (code === 'auth/invalid-email') {
+      return 'Format alamat email tidak valid.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'Metode login Email & Kata Sandi belum diaktifkan di Firebase Console (Authentication > Sign-in method > Email/Password).';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Terlalu banyak percobaan login gagal. Silakan tunggu beberapa saat lalu coba lagi.';
+    }
+    return err instanceof Error ? err.message : String(err);
+  };
+
+  const handleAfterSignIn = async (user: FirebaseUser) => {
+    if (!user.emailVerified) return;
+    const lowerEmail = (user.email || '').trim().toLowerCase();
+    const isBootAdmin = lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    const isBootPrincipal = lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase();
+
+    if (isBootAdmin) {
+      await ensureAdminBootstrap({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+      });
+    } else if (isBootPrincipal) {
+      await ensurePrincipalBootstrap({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+      });
+    }
+
+    await logActivity({
+      actorUid: user.uid,
+      actorName: user.displayName || user.email || 'Pengguna',
+      actorRole: isBootAdmin ? 'admin' : isBootPrincipal ? 'kepala_sekolah' : 'pending',
+      actorClass: '',
+      actionType: 'LOGIN',
+      targetType: 'auth',
+      targetId: user.uid,
+      summary: `${user.displayName || user.email} masuk ke aplikasi.`,
+    });
+  };
+
   const handleGoogleLogin = async (): Promise<FirebaseUser | null> => {
     setAuthError('');
     setAuthLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      if (cred.user.email === BOOTSTRAPPED_ADMIN_EMAIL && cred.user.emailVerified) {
-        await ensureAdminBootstrap({
-          uid: cred.user.uid,
-          email: cred.user.email,
-          displayName: cred.user.displayName,
-        });
-      }
-      await logActivity({
-        actorUid: cred.user.uid,
-        actorName: cred.user.displayName || cred.user.email || 'Pengguna',
-        actorRole: cred.user.email === BOOTSTRAPPED_ADMIN_EMAIL ? 'admin' : 'pending',
-        actorClass: '',
-        actionType: 'LOGIN',
-        targetType: 'auth',
-        targetId: cred.user.uid,
-        summary: `${cred.user.displayName || cred.user.email} masuk ke aplikasi.`,
-      });
+      await handleAfterSignIn(cred.user);
       return cred.user;
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
-      let msg = err instanceof Error ? err.message : String(err);
-      if (code === 'auth/unauthorized-domain') {
-        const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-        msg = `Domain "${currentHost}" belum masuk daftar Authorized Domains di Firebase Console. Admin sekolah perlu menambahkan domain ini pada menu Firebase Console > Authentication > Settings > Authorized domains.`;
-      }
-      setAuthError(msg);
+      setAuthError(mapAuthErrorMessage(err));
       return null;
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleEmailLogin = async (email: string, password: string): Promise<FirebaseUser | null> => {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      await handleAfterSignIn(cred.user);
+      return cred.user;
+    } catch (err: unknown) {
+      setAuthError(mapAuthErrorMessage(err));
+      return null;
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSendVerificationEmail = async () => {
+    if (!auth.currentUser) return;
+    await sendEmailVerification(auth.currentUser);
+  };
+
+  const handleReloadVerification = async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    const refreshed = auth.currentUser;
+    if (refreshed.emailVerified) {
+      setFirebaseUser(refreshed);
+      await handleAfterSignIn(refreshed);
+      return true;
+    }
+    return false;
   };
 
   const handleLogout = async () => {
@@ -207,7 +305,7 @@ function MainApp() {
     );
   }
 
-  if (!firebaseUser || !userProfile || userProfile.status !== 'verified') {
+  if (!firebaseUser || !firebaseUser.emailVerified || !userProfile || userProfile.status !== 'verified') {
     return (
       <AuthPortal
         firebaseUser={firebaseUser}
@@ -216,6 +314,9 @@ function MainApp() {
         authLoading={authLoading}
         authError={authError}
         onGoogleLogin={handleGoogleLogin}
+        onEmailLogin={handleEmailLogin}
+        onSendVerificationEmail={handleSendVerificationEmail}
+        onReloadVerification={handleReloadVerification}
         onLogout={handleLogout}
       />
     );
@@ -224,6 +325,8 @@ function MainApp() {
   const roleDisplay =
     userProfile.role === 'admin'
       ? 'Admin Sekolah'
+      : userProfile.role === 'kepala_sekolah'
+      ? 'Kepala Sekolah'
       : userProfile.role === 'guru'
       ? `Guru Kelas (${userProfile.assignedClasses.join(', ') || '-'})`
       : `Orang Tua/Wali (${userProfile.assignedClasses[0] || '-'})`;
@@ -267,6 +370,16 @@ function MainApp() {
             reflections={reflections}
             rubric={rubric}
             activityLogs={activityLogs}
+          />
+        )}
+        {userProfile.role === 'kepala_sekolah' && (
+          <PrincipalDashboard
+            profile={userProfile}
+            classes={classes}
+            students={students}
+            assessments={assessments}
+            reflections={reflections}
+            rubric={rubric}
           />
         )}
         {userProfile.role === 'guru' && (

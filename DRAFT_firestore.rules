@@ -23,6 +23,14 @@ service cloud.firestore {
       return isBootstrappedAdmin() || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function isBootstrappedPrincipal() {
+      return isEmailVerified() && request.auth.token.email.lower() == 'fransiscus.xaverius1420@admin.sd.belajar.id';
+    }
+
+    function isPrincipal() {
+      return isBootstrappedPrincipal() || (isEmailVerified() && exists(/databases/$(database)/documents/principals/$(request.auth.uid)));
+    }
+
     function myInviteKey() {
       return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
     }
@@ -69,8 +77,8 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
-        data.role in ['pending', 'orangtua', 'guru', 'admin'] &&
-        data.requestedRole in ['orangtua', 'guru', 'admin'] &&
+        data.role in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+        data.requestedRole in ['orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
         data.status in ['pending', 'verified', 'rejected'] &&
         isValidStringList(data.assignedClasses, 12) &&
         data.requestedClass is string && data.requestedClass.size() <= 20 &&
@@ -100,8 +108,8 @@ service cloud.firestore {
         data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
         isValidId(data.preUserId) &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
-        data.role in ['pending', 'orangtua', 'guru', 'admin'] &&
-        data.requestedRole in ['orangtua', 'guru', 'admin'] &&
+        data.role in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+        data.requestedRole in ['orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
         data.status in ['pending', 'verified', 'rejected'] &&
         isValidStringList(data.assignedClasses, 12) &&
         data.requestedClass is string && data.requestedClass.size() <= 20 &&
@@ -248,7 +256,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.actorUid) &&
         data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
-        data.actorRole in ['pending', 'orangtua', 'guru', 'admin'] &&
+        data.actorRole in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
         data.actorClass is string && data.actorClass.size() <= 20 &&
         data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 50 &&
         data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 50 &&
@@ -278,6 +286,31 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
     }
 
+    // 1b. Principals Collection (Kepala Sekolah)
+    match /principals/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || isPrincipal() || (isEmailVerified() && request.auth.uid == uid));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(uid) && isValidAdminRecord(incoming()) && incoming().uid == uid && incoming().createdAt == request.time && (
+        isAdmin() ||
+        (
+          isEmailVerified() &&
+          uid == request.auth.uid &&
+          isBootstrappedPrincipal()
+        ) ||
+        (
+          isEmailVerified() &&
+          uid == request.auth.uid &&
+          exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.role == 'kepala_sekolah' &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.status == 'verified' &&
+          get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.claimedUid == ''
+        )
+      );
+      allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
     // 2. Users Collection (PII Isolated to Owner & Admin)
     match /users/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || (isEmailVerified() && request.auth.uid == uid));
@@ -290,9 +323,10 @@ service cloud.firestore {
           isAdmin() ||
           (
             incoming().uid == request.auth.uid &&
-            incoming().email == request.auth.token.email &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
             (
               (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'verified') ||
+              (isBootstrappedPrincipal() && incoming().role == 'kepala_sekolah' && incoming().status == 'verified' && incoming().assignedClasses.size() == 0) ||
               (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '')
             )
           ) ||
@@ -404,6 +438,7 @@ service cloud.firestore {
     match /students/{studentId} {
       allow get: if isValidId(studentId) && (
         isAdmin() ||
+        isPrincipal() ||
         (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)) ||
         (
           isEmailVerified() &&
@@ -420,7 +455,7 @@ service cloud.firestore {
           )
         )
       );
-      allow list: if isBootstrappedAdmin() || (
+      allow list: if isBootstrappedAdmin() || isBootstrappedPrincipal() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
       );
       allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
@@ -468,6 +503,7 @@ service cloud.firestore {
     match /daily_assessments/{assessmentId} {
       allow get: if isValidId(assessmentId) && (
         isAdmin() ||
+        isPrincipal() ||
         (isEmailVerified() && (
           resource == null ||
           existing().parentUid == request.auth.uid ||
@@ -481,7 +517,7 @@ service cloud.firestore {
           )
         ))
       );
-      allow list: if isBootstrappedAdmin() || (
+      allow list: if isBootstrappedAdmin() || isBootstrappedPrincipal() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
       );
       allow create: if isValidId(assessmentId) && isEmailVerified() && isValidDailyAssessment(incoming()) &&
@@ -543,6 +579,7 @@ service cloud.firestore {
     match /weekly_reflections/{reflectionId} {
       allow get: if isValidId(reflectionId) && (
         isAdmin() ||
+        isPrincipal() ||
         (isEmailVerified() && (
           resource == null ||
           existing().parentUid == request.auth.uid ||
@@ -556,7 +593,7 @@ service cloud.firestore {
           )
         ))
       );
-      allow list: if isBootstrappedAdmin() || (
+      allow list: if isBootstrappedAdmin() || isBootstrappedPrincipal() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
       );
       allow create: if isValidId(reflectionId) && isEmailVerified() && isValidWeeklyReflection(incoming()) &&

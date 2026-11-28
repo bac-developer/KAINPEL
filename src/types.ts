@@ -1,7 +1,7 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type UserRole = 'pending' | 'orangtua' | 'guru' | 'admin';
-export type RequestedRole = 'orangtua' | 'guru' | 'admin';
+export type UserRole = 'pending' | 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin';
+export type RequestedRole = 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin';
 export type VerificationStatus = 'pending' | 'verified' | 'rejected';
 export type ActivitySeverity = 'info' | 'warning' | 'violation';
 

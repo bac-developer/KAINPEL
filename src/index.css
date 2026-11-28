@@ -21,16 +21,16 @@
 }
 
 @media print {
-  body * {
+  body:has(.print-modal-root) * {
     visibility: hidden;
   }
-  .fixed.inset-0.bg-slate-900\/60,
-  .fixed.inset-0.bg-slate-900\/60 *,
-  .fixed.inset-0.bg-slate-900\/60 *:before,
-  .fixed.inset-0.bg-slate-900\/60 *:after {
+  body:has(.print-modal-root) .print-modal-root,
+  body:has(.print-modal-root) .print-modal-root *,
+  body:has(.print-modal-root) .print-modal-root *:before,
+  body:has(.print-modal-root) .print-modal-root *:after {
     visibility: visible;
   }
-  .fixed.inset-0.bg-slate-900\/60 {
+  .print-modal-root {
     position: absolute;
     left: 0;
     top: 0;

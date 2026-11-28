@@ -97,7 +97,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [addUserModalOpen, setAddUserModalOpen] = useState(false);
   const [newFullName, setNewFullName] = useState('');
   const [newEmail, setNewEmail] = useState('');
-  const [newRole, setNewRole] = useState<'orangtua' | 'guru' | 'admin'>('orangtua');
+  const [newRole, setNewRole] = useState<'orangtua' | 'guru' | 'kepala_sekolah' | 'admin'>('orangtua');
   const [newStatus, setNewStatus] = useState<VerificationStatus>('verified');
   const [newClasses, setNewClasses] = useState<string[]>(['1A']);
   const [newStudentName, setNewStudentName] = useState('');
@@ -685,11 +685,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </td>
                     <td className="py-3 px-4 font-medium text-slate-800">
                       {u.role === 'pending'
-                        ? `Pengajuan: ${u.requestedRole === 'guru' ? 'Guru' : 'Orang Tua'}`
+                        ? `Pengajuan: ${
+                            u.requestedRole === 'guru'
+                              ? 'Guru'
+                              : u.requestedRole === 'kepala_sekolah'
+                              ? 'Kepala Sekolah'
+                              : 'Orang Tua'
+                          }`
                         : u.role === 'guru'
                         ? 'Guru Kelas'
                         : u.role === 'orangtua'
                         ? 'Orang Tua/Wali'
+                        : u.role === 'kepala_sekolah'
+                        ? 'Kepala Sekolah'
                         : 'Admin'}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-700">
@@ -1243,6 +1251,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   >
                     <option value="orangtua">Orang Tua / Wali</option>
                     <option value="guru">Guru Kelas</option>
+                    <option value="kepala_sekolah">Kepala Sekolah</option>
                     <option value="admin">Admin Sekolah</option>
                   </select>
                 </div>
@@ -1439,7 +1448,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <select
                     value={newRole}
                     onChange={(e) => {
-                      const roleVal = e.target.value as 'orangtua' | 'guru' | 'admin';
+                      const roleVal = e.target.value as 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin';
                       setNewRole(roleVal);
                       if (roleVal === 'orangtua' && newClasses.length === 0) {
                         setNewClasses(['1A']);
@@ -1451,6 +1460,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   >
                     <option value="orangtua">Orang Tua / Wali</option>
                     <option value="guru">Guru Kelas</option>
+                    <option value="kepala_sekolah">Kepala Sekolah</option>
                     <option value="admin">Admin Sekolah</option>
                   </select>
                 </div>
@@ -1552,6 +1562,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   </div>
                 </>
+              )}
+
+              {newRole === 'kepala_sekolah' && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
+                  Pengguna dengan peran Kepala Sekolah dapat memantau seluruh perkembangan nilai Kebopkrian setiap siswa per anak maupun per kelas secara real-time.
+                </div>
               )}
 
               {newRole === 'admin' && (

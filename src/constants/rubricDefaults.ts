@@ -1,6 +1,7 @@
 import { RubricCategory, RubricIndicator } from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'bogotaacademiccenter@gmail.com';
+export const BOOTSTRAPPED_PRINCIPAL_EMAIL = 'fransiscus.xaverius1420@admin.sd.belajar.id';
 
 export const DEFAULT_CLASSES = [
   { id: '1A', name: 'Kelas 1A', grade: 1 },
