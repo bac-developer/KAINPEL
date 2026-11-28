@@ -120,6 +120,21 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       second: '2-digit',
     });
 
+  const formatSaveErrorMessage = (err: unknown, contextLabel: string): string => {
+    const rawMsg = err instanceof Error ? err.message : String(err || '');
+    const lower = rawMsg.toLowerCase();
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      return `Gagal menyimpan ${contextLabel} ke Cloud karena izin akses akun belum sesuai untuk data siswa ini. Silakan muat ulang halaman atau hubungi Admin Sekolah.`;
+    }
+    if (lower.includes('quota')) {
+      return `Gagal menyimpan ${contextLabel} karena kuota harian database sedang penuh. Silakan coba lagi nanti.`;
+    }
+    if (lower.includes('offline') || lower.includes('network') || lower.includes('unavailable')) {
+      return `Gagal menyimpan ${contextLabel} ke Cloud karena perangkat sedang offline atau koneksi terputus. Periksa internet Anda lalu coba lagi.`;
+    }
+    return `Gagal menyimpan ${contextLabel} ke Cloud. Silakan muat ulang halaman atau coba beberapa saat lagi.`;
+  };
+
   const persistChecklist = async (
     nextParentChecks: Record<string, boolean>,
     nextParentNotes: Record<string, string>,
@@ -156,12 +171,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       );
       setTimeout(() => setSavingStatus('idle'), 2500);
     } catch (err) {
+      console.error('Error saving daily assessment:', err);
       setSavingStatus('idle');
-      setDailySaveError(
-        err instanceof Error
-          ? 'Gagal menyimpan catatan harian ke Cloud. Periksa koneksi internet Anda lalu coba lagi.'
-          : 'Gagal menyimpan catatan harian ke Cloud.'
-      );
+      setDailySaveError(formatSaveErrorMessage(err, 'catatan harian'));
     } finally {
       if (explicitSave) {
         setSavingNotes(false);
@@ -235,10 +247,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       setReflectionSavedMsg(
         `Status: Refleksi mingguan sudah tersimpan di Cloud (pukul ${formatTimeNow()}).`
       );
-    } catch {
-      setReflectionSaveError(
-        'Gagal menyimpan refleksi mingguan ke Cloud. Periksa koneksi internet Anda lalu coba lagi.'
-      );
+    } catch (err) {
+      console.error('Error saving weekly reflection:', err);
+      setReflectionSaveError(formatSaveErrorMessage(err, 'refleksi mingguan'));
     } finally {
       setSavingReflection(false);
     }

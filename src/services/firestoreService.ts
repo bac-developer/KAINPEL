@@ -850,6 +850,24 @@ export async function adminDeleteStudent(params: {
   }
 }
 
+function sanitizeBooleanMap(input?: Record<string, boolean>): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (!input) return out;
+  for (const [k, v] of Object.entries(input).slice(0, 30)) {
+    out[k] = Boolean(v);
+  }
+  return out;
+}
+
+function sanitizeNoteMap(input?: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!input) return out;
+  for (const [k, v] of Object.entries(input).slice(0, 30)) {
+    out[k] = clampStr(v, VALIDATION_LIMITS.NOTE_MAX);
+  }
+  return out;
+}
+
 export async function saveDailyAssessment(params: {
   actorUid: string;
   actorName: string;
@@ -871,57 +889,57 @@ export async function saveDailyAssessment(params: {
     const ref = doc(db, 'daily_assessments', docId);
     const snap = await getDoc(ref);
 
-    const sanitizedParentNotes: Record<string, string> = {};
-    if (params.parentNotes) {
-      for (const [k, v] of Object.entries(params.parentNotes)) {
-        sanitizedParentNotes[k] = clampStr(v, VALIDATION_LIMITS.NOTE_MAX);
-      }
-    }
-
-    const sanitizedTeacherNotes: Record<string, string> = {};
-    if (params.teacherNotes) {
-      for (const [k, v] of Object.entries(params.teacherNotes)) {
-        sanitizedTeacherNotes[k] = clampStr(v, VALIDATION_LIMITS.NOTE_MAX);
-      }
-    }
+    const sanitizedParentChecks = sanitizeBooleanMap(params.parentChecks);
+    const sanitizedTeacherChecks = sanitizeBooleanMap(params.teacherChecks);
+    const sanitizedParentNotes = sanitizeNoteMap(params.parentNotes);
+    const sanitizedTeacherNotes = sanitizeNoteMap(params.teacherNotes);
 
     if (!snap.exists()) {
+      const studentSnap = await getDoc(doc(db, 'students', params.student.id));
+      const liveStudent = studentSnap.exists() ? (studentSnap.data() as Student) : params.student;
+      const teacherUids = Array.isArray(liveStudent.teacherUids) ? liveStudent.teacherUids : [];
+
       await setDoc(ref, {
         studentId: params.student.id,
-        studentName: clampStr(params.student.studentName, VALIDATION_LIMITS.NAME_MAX),
-        parentUid: params.student.parentUid,
-        parentName: clampStr(params.student.parentName, VALIDATION_LIMITS.NAME_MAX),
-        classId: params.student.classId,
-        teacherUids: params.student.teacherUids,
+        studentName: clampStr(liveStudent.studentName, VALIDATION_LIMITS.NAME_MAX) || 'Siswa',
+        parentUid: liveStudent.parentUid || '',
+        parentName: clampStr(liveStudent.parentName, VALIDATION_LIMITS.NAME_MAX) || 'Orang Tua/Wali',
+        classId: liveStudent.classId,
+        teacherUids,
         date: params.date,
         weekNumber: getIsoWeekNumber(params.date),
-        parentChecks: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? params.parentChecks || {} : {},
-        parentNotes: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? sanitizedParentNotes : {},
-        teacherChecks: params.actorRole === 'guru' || params.actorRole === 'admin' ? params.teacherChecks || {} : {},
-        teacherNotes: params.actorRole === 'guru' || params.actorRole === 'admin' ? sanitizedTeacherNotes : {},
+        parentChecks:
+          params.actorRole === 'orangtua' || params.actorRole === 'admin' ? sanitizedParentChecks : {},
+        parentNotes:
+          params.actorRole === 'orangtua' || params.actorRole === 'admin' ? sanitizedParentNotes : {},
+        teacherChecks:
+          params.actorRole === 'guru' || params.actorRole === 'admin' ? sanitizedTeacherChecks : {},
+        teacherNotes:
+          params.actorRole === 'guru' || params.actorRole === 'admin' ? sanitizedTeacherNotes : {},
         integrityFlag: params.actorRole === 'admin' ? Boolean(params.integrityFlag) : false,
-        adminNote: params.actorRole === 'admin' ? clampStr(params.adminNote, VALIDATION_LIMITS.ADMIN_NOTE_MAX) : '',
+        adminNote:
+          params.actorRole === 'admin' ? clampStr(params.adminNote, VALIDATION_LIMITS.ADMIN_NOTE_MAX) : '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     } else if (params.actorRole === 'orangtua') {
       await updateDoc(ref, {
-        parentChecks: params.parentChecks || {},
+        parentChecks: sanitizedParentChecks,
         parentNotes: sanitizedParentNotes,
         updatedAt: serverTimestamp(),
       });
     } else if (params.actorRole === 'guru') {
       await updateDoc(ref, {
-        teacherChecks: params.teacherChecks || {},
+        teacherChecks: sanitizedTeacherChecks,
         teacherNotes: sanitizedTeacherNotes,
         updatedAt: serverTimestamp(),
       });
     } else {
       await updateDoc(ref, {
-        parentChecks: params.parentChecks ?? snap.data().parentChecks ?? {},
-        parentNotes: params.parentNotes ? sanitizedParentNotes : snap.data().parentNotes ?? {},
-        teacherChecks: params.teacherChecks ?? snap.data().teacherChecks ?? {},
-        teacherNotes: params.teacherNotes ? sanitizedTeacherNotes : snap.data().teacherNotes ?? {},
+        parentChecks: params.parentChecks ? sanitizedParentChecks : sanitizeBooleanMap(snap.data().parentChecks),
+        parentNotes: params.parentNotes ? sanitizedParentNotes : sanitizeNoteMap(snap.data().parentNotes),
+        teacherChecks: params.teacherChecks ? sanitizedTeacherChecks : sanitizeBooleanMap(snap.data().teacherChecks),
+        teacherNotes: params.teacherNotes ? sanitizedTeacherNotes : sanitizeNoteMap(snap.data().teacherNotes),
         integrityFlag: params.integrityFlag ?? snap.data().integrityFlag ?? false,
         adminNote:
           params.adminNote !== undefined
@@ -992,21 +1010,26 @@ export async function saveWeeklyReflection(params: {
   integrityFlag?: boolean;
   adminNote?: string;
 }) {
-  const docId = sanitizeId(`${params.student.id}_W${params.weekNumber}`);
+  const clampedWeek = Math.min(53, Math.max(1, Math.trunc(params.weekNumber || 1)));
+  const docId = sanitizeId(`${params.student.id}_W${clampedWeek}`);
   const path = `weekly_reflections/${docId}`;
   try {
     const ref = doc(db, 'weekly_reflections', docId);
     const snap = await getDoc(ref);
 
     if (!snap.exists()) {
+      const studentSnap = await getDoc(doc(db, 'students', params.student.id));
+      const liveStudent = studentSnap.exists() ? (studentSnap.data() as Student) : params.student;
+      const teacherUids = Array.isArray(liveStudent.teacherUids) ? liveStudent.teacherUids : [];
+
       await setDoc(ref, {
         studentId: params.student.id,
-        studentName: clampStr(params.student.studentName, VALIDATION_LIMITS.NAME_MAX),
-        parentUid: params.student.parentUid,
-        parentName: clampStr(params.student.parentName, VALIDATION_LIMITS.NAME_MAX),
-        classId: params.student.classId,
-        teacherUids: params.student.teacherUids,
-        weekNumber: params.weekNumber,
+        studentName: clampStr(liveStudent.studentName, VALIDATION_LIMITS.NAME_MAX) || 'Siswa',
+        parentUid: liveStudent.parentUid || '',
+        parentName: clampStr(liveStudent.parentName, VALIDATION_LIMITS.NAME_MAX) || 'Orang Tua/Wali',
+        classId: liveStudent.classId,
+        teacherUids,
+        weekNumber: clampedWeek,
         goodBehavior: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.goodBehavior, VALIDATION_LIMITS.REFLECTION_MAX) : '',
         needsGuidance: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.needsGuidance, VALIDATION_LIMITS.REFLECTION_MAX) : '',
         appreciation: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.appreciation, VALIDATION_LIMITS.REFLECTION_MAX) : '',
@@ -1051,7 +1074,7 @@ export async function saveWeeklyReflection(params: {
       actionType: 'REFLECTION_SAVED',
       targetType: 'weekly_reflection',
       targetId: docId,
-      summary: `${params.actorRole === 'guru' ? 'Guru' : params.actorRole === 'admin' ? 'Admin' : 'Orang Tua'} menyimpan refleksi Minggu ke-${params.weekNumber} untuk ${params.student.studentName}.`,
+      summary: `${params.actorRole === 'guru' ? 'Guru' : params.actorRole === 'admin' ? 'Admin' : 'Orang Tua'} menyimpan refleksi Minggu ke-${clampedWeek} untuk ${params.student.studentName}.`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);

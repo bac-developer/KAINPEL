@@ -468,7 +468,18 @@ service cloud.firestore {
     match /daily_assessments/{assessmentId} {
       allow get: if isValidId(assessmentId) && (
         isAdmin() ||
-        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids))
+        (isEmailVerified() && (
+          resource == null ||
+          existing().parentUid == request.auth.uid ||
+          request.auth.uid in existing().teacherUids ||
+          (
+            exists(/databases/$(database)/documents/students/$(existing().studentId)) &&
+            (
+              get(/databases/$(database)/documents/students/$(existing().studentId)).data.parentUid == request.auth.uid ||
+              request.auth.uid in get(/databases/$(database)/documents/students/$(existing().studentId)).data.teacherUids
+            )
+          )
+        ))
       );
       allow list: if isBootstrappedAdmin() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
@@ -505,11 +516,23 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
-            existing().parentUid == request.auth.uid &&
+            (
+              existing().parentUid == request.auth.uid ||
+              (
+                exists(/databases/$(database)/documents/students/$(existing().studentId)) &&
+                get(/databases/$(database)/documents/students/$(existing().studentId)).data.parentUid == request.auth.uid
+              )
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['parentChecks', 'parentNotes', 'updatedAt'])
           ) ||
           (
-            request.auth.uid in existing().teacherUids &&
+            (
+              request.auth.uid in existing().teacherUids ||
+              (
+                exists(/databases/$(database)/documents/students/$(existing().studentId)) &&
+                request.auth.uid in get(/databases/$(database)/documents/students/$(existing().studentId)).data.teacherUids
+              )
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['teacherChecks', 'teacherNotes', 'updatedAt'])
           )
         );
@@ -520,7 +543,18 @@ service cloud.firestore {
     match /weekly_reflections/{reflectionId} {
       allow get: if isValidId(reflectionId) && (
         isAdmin() ||
-        (isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids))
+        (isEmailVerified() && (
+          resource == null ||
+          existing().parentUid == request.auth.uid ||
+          request.auth.uid in existing().teacherUids ||
+          (
+            exists(/databases/$(database)/documents/students/$(existing().studentId)) &&
+            (
+              get(/databases/$(database)/documents/students/$(existing().studentId)).data.parentUid == request.auth.uid ||
+              request.auth.uid in get(/databases/$(database)/documents/students/$(existing().studentId)).data.teacherUids
+            )
+          )
+        ))
       );
       allow list: if isBootstrappedAdmin() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
@@ -558,11 +592,23 @@ service cloud.firestore {
         (
           isAdmin() ||
           (
-            existing().parentUid == request.auth.uid &&
+            (
+              existing().parentUid == request.auth.uid ||
+              (
+                exists(/databases/$(database)/documents/students/$(existing().studentId)) &&
+                get(/databases/$(database)/documents/students/$(existing().studentId)).data.parentUid == request.auth.uid
+              )
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['goodBehavior', 'needsGuidance', 'appreciation', 'parentSignatureDate', 'updatedAt'])
           ) ||
           (
-            request.auth.uid in existing().teacherUids &&
+            (
+              request.auth.uid in existing().teacherUids ||
+              (
+                exists(/databases/$(database)/documents/students/$(existing().studentId)) &&
+                request.auth.uid in get(/databases/$(database)/documents/students/$(existing().studentId)).data.teacherUids
+              )
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['teacherFeedback', 'updatedAt'])
           )
         );
