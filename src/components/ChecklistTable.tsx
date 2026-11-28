@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Cloud,
   Printer,
   Save,
   ShieldAlert,
@@ -56,8 +57,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const [teacherFeedback, setTeacherFeedback] = useState('');
 
   const [savingStatus, setSavingStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [dailySaveMsg, setDailySaveMsg] = useState('');
+  const [dailySaveError, setDailySaveError] = useState('');
   const [savingReflection, setSavingReflection] = useState(false);
   const [reflectionSavedMsg, setReflectionSavedMsg] = useState('');
+  const [reflectionSaveError, setReflectionSaveError] = useState('');
 
   useEffect(() => {
     setParentChecks(assessment?.parentChecks || {});
@@ -67,11 +72,22 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   }, [assessment, student.id, date]);
 
   useEffect(() => {
+    setDailySaveMsg('');
+    setDailySaveError('');
+    setSavingStatus('idle');
+  }, [student.id, date]);
+
+  useEffect(() => {
     setGoodBehavior(reflection?.goodBehavior || '');
     setNeedsGuidance(reflection?.needsGuidance || '');
     setAppreciation(reflection?.appreciation || '');
     setTeacherFeedback(reflection?.teacherFeedback || '');
   }, [reflection, student.id, weekNumber]);
+
+  useEffect(() => {
+    setReflectionSavedMsg('');
+    setReflectionSaveError('');
+  }, [student.id, weekNumber]);
 
   const canEditParent = viewerRole === 'orangtua' || viewerRole === 'admin';
   const canEditTeacher = viewerRole === 'guru' || viewerRole === 'admin';
@@ -97,14 +113,26 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     rubric.categories
   );
 
+  const formatTimeNow = () =>
+    new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+
   const persistChecklist = async (
     nextParentChecks: Record<string, boolean>,
     nextParentNotes: Record<string, string>,
     nextTeacherChecks: Record<string, boolean>,
     nextTeacherNotes: Record<string, string>,
-    actionSummary: string
+    actionSummary: string,
+    explicitSave = false
   ) => {
     setSavingStatus('saving');
+    setDailySaveError('');
+    if (explicitSave) {
+      setSavingNotes(true);
+    }
     try {
       await saveDailyAssessment({
         actorUid,
@@ -120,10 +148,24 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         summaryText: actionSummary,
       });
       setSavingStatus('saved');
-      setTimeout(() => setSavingStatus('idle'), 1800);
+      const timeNow = formatTimeNow();
+      setDailySaveMsg(
+        explicitSave
+          ? `Status: Catatan harian sudah tersimpan di Cloud (pukul ${timeNow}).`
+          : `Status: Ceklis harian sudah tersimpan di Cloud (pukul ${timeNow}).`
+      );
+      setTimeout(() => setSavingStatus('idle'), 2500);
     } catch (err) {
       setSavingStatus('idle');
-      throw err;
+      setDailySaveError(
+        err instanceof Error
+          ? 'Gagal menyimpan catatan harian ke Cloud. Periksa koneksi internet Anda lalu coba lagi.'
+          : 'Gagal menyimpan catatan harian ke Cloud.'
+      );
+    } finally {
+      if (explicitSave) {
+        setSavingNotes(false);
+      }
     }
   };
 
@@ -132,14 +174,15 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     const nextVal = !parentChecks[indicatorId];
     const next = { ...parentChecks, [indicatorId]: nextVal };
     setParentChecks(next);
-    persistChecklist(
+    void persistChecklist(
       next,
       parentNotes,
       teacherChecks,
       teacherNotes,
       `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Orang Tua'}) ${
         nextVal ? 'mencentang' : 'membatalkan centang'
-      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`
+      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
+      false
     );
   };
 
@@ -148,24 +191,26 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     const nextVal = !teacherChecks[indicatorId];
     const next = { ...teacherChecks, [indicatorId]: nextVal };
     setTeacherChecks(next);
-    persistChecklist(
+    void persistChecklist(
       parentChecks,
       parentNotes,
       next,
       teacherNotes,
       `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Guru'}) ${
         nextVal ? 'mencentang' : 'membatalkan centang'
-      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`
+      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
+      false
     );
   };
 
-  const handleSaveNotes = () => {
-    persistChecklist(
+  const handleSaveNotes = async (explicitSave = false) => {
+    await persistChecklist(
       parentChecks,
       parentNotes,
       teacherChecks,
       teacherNotes,
-      `${actorName} memperbarui catatan harian ceklis Kebopkrian untuk ${student.studentName} (${date}).`
+      `${actorName} memperbarui catatan harian ceklis Kebopkrian untuk ${student.studentName} (${date}).`,
+      explicitSave
     );
   };
 
@@ -173,6 +218,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     e.preventDefault();
     setSavingReflection(true);
     setReflectionSavedMsg('');
+    setReflectionSaveError('');
     try {
       await saveWeeklyReflection({
         actorUid,
@@ -186,8 +232,13 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         parentSignatureDate: canEditParent ? formatIndonesianDate(date) : undefined,
         teacherFeedback: canEditTeacher ? teacherFeedback : undefined,
       });
-      setReflectionSavedMsg('Refleksi mingguan tersimpan dan tersinkronisasi.');
-      setTimeout(() => setReflectionSavedMsg(''), 2500);
+      setReflectionSavedMsg(
+        `Status: Refleksi mingguan sudah tersimpan di Cloud (pukul ${formatTimeNow()}).`
+      );
+    } catch {
+      setReflectionSaveError(
+        'Gagal menyimpan refleksi mingguan ke Cloud. Periksa koneksi internet Anda lalu coba lagi.'
+      );
     } finally {
       setSavingReflection(false);
     }
@@ -207,12 +258,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           </div>
           <div className="flex items-center gap-3 shrink-0 no-print">
             {savingStatus === 'saving' && (
-              <span className="text-xs text-slate-500">Menyimpan perubahan...</span>
+              <span className="text-xs text-slate-500">Menyimpan ke Cloud...</span>
             )}
             {savingStatus === 'saved' && (
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Tersinkronisasi Real-Time
+                <Cloud className="w-3.5 h-3.5" />
+                Sudah tersimpan di Cloud
               </span>
             )}
             <button
@@ -291,15 +342,37 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 : 'Mode Admin: Anda dapat mengaudit dan menyunting kolom Orang Tua maupun Guru.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleSaveNotes}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 no-print"
-          >
-            <Save className="w-3.5 h-3.5" />
-            Simpan Catatan Harian
-          </button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0 no-print">
+            {dailySaveMsg && !savingNotes && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
+                <span>Sudah tersimpan di Cloud</span>
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={savingNotes}
+              onClick={() => void handleSaveNotes(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingNotes ? 'Menyimpan ke Cloud...' : 'Simpan Catatan Harian'}
+            </button>
+          </div>
         </div>
+
+        {dailySaveMsg && (
+          <div className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-2 no-print">
+            <Cloud className="w-4 h-4 shrink-0 text-emerald-700" />
+            <span>{dailySaveMsg}</span>
+          </div>
+        )}
+        {dailySaveError && (
+          <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-700 flex items-center gap-2 no-print">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{dailySaveError}</span>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -368,7 +441,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                           onChange={(e) =>
                             setParentNotes((prev) => ({ ...prev, [ind.id]: e.target.value }))
                           }
-                          onBlur={handleSaveNotes}
+                          onBlur={() => void handleSaveNotes(false)}
                           placeholder="Catatan singkat (opsional)"
                           maxLength={250}
                           className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white focus:outline-none focus:border-[#1B365D]"
@@ -418,7 +491,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                           onChange={(e) =>
                             setTeacherNotes((prev) => ({ ...prev, [ind.id]: e.target.value }))
                           }
-                          onBlur={handleSaveNotes}
+                          onBlur={() => void handleSaveNotes(false)}
                           placeholder="Catatan guru (opsional)"
                           maxLength={250}
                           className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded bg-white focus:outline-none focus:border-[#1B365D]"
@@ -551,19 +624,34 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
               Bahan percakapan, apresiasi, dan pendampingan karakter bersama antara rumah dan sekolah.
             </p>
           </div>
-          <button
-            type="submit"
-            disabled={savingReflection}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 no-print"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {savingReflection ? 'Menyimpan...' : 'Simpan Refleksi Mingguan'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0 no-print">
+            {reflectionSavedMsg && !savingReflection && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
+                <span>Sudah tersimpan di Cloud</span>
+              </span>
+            )}
+            <button
+              type="submit"
+              disabled={savingReflection}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingReflection ? 'Menyimpan ke Cloud...' : 'Simpan Refleksi Mingguan'}
+            </button>
+          </div>
         </div>
 
         {reflectionSavedMsg && (
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">
-            {reflectionSavedMsg}
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-medium text-emerald-800 flex items-center gap-2 no-print">
+            <Cloud className="w-4 h-4 shrink-0 text-emerald-700" />
+            <span>{reflectionSavedMsg}</span>
+          </div>
+        )}
+        {reflectionSaveError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-medium text-red-700 flex items-center gap-2 no-print">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{reflectionSaveError}</span>
           </div>
         )}
 
