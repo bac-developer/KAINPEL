@@ -1,13 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
-  CheckCircle2,
   Clock,
   LogOut,
-  ShieldCheck,
   UserPlus,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_CLASSES } from '../constants/rubricDefaults';
 import { registerUserProfile } from '../services/firestoreService';
@@ -20,7 +17,6 @@ interface AuthPortalProps {
   authLoading: boolean;
   authError: string;
   onGoogleLogin: () => Promise<FirebaseUser | null>;
-  onDemoLogin: (role: 'admin' | 'guru' | 'orangtua') => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -31,7 +27,6 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   authLoading,
   authError,
   onGoogleLogin,
-  onDemoLogin,
   onLogout,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -44,6 +39,12 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    if (firebaseUser?.displayName && !fullName) {
+      setFullName(firebaseUser.displayName);
+    }
+  }, [firebaseUser, fullName]);
 
   const classOptions = classes.length > 0 ? classes : DEFAULT_CLASSES;
 
@@ -408,45 +409,19 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Masuk ke Portal Kebopkrian</h2>
                     <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                      Gunakan akun Google terdaftar atau masuk cepat mode demo untuk menguji dasbor Admin, Guru, atau Orang Tua.
+                      Gunakan akun Google resmi yang telah didaftarkan atau ditambahkan oleh Admin SD BOPKRI Gondolayu.
                     </p>
                   </div>
 
-                  {/* Quick Demo Access Bar (Bypasses auth/unauthorized-domain instantly) */}
-                  <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5">
-                    <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-                      <Zap className="w-4 h-4 text-amber-700" />
-                      <span>Akses Cepat Mode Demo (Bypass Domain Auth)</span>
-                    </div>
-                    <p className="text-xs text-amber-800 leading-relaxed">
-                      Jika terjadi galat <code className="font-mono bg-amber-100 px-1 py-0.5 rounded">auth/unauthorized-domain</code> pada pratinjau, klik salah satu peran di bawah untuk langsung mencoba aplikasi secara penuh:
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                    <p className="text-xs font-bold text-[#1B365D]">
+                      Panduan Akses Warga Sekolah
                     </p>
-                    <div className="grid grid-cols-3 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => onDemoLogin('admin')}
-                        disabled={authLoading}
-                        className="py-2 px-2 bg-white border border-amber-300 text-xs font-semibold text-amber-900 rounded-lg hover:bg-amber-100 transition-colors text-center disabled:opacity-50"
-                      >
-                        Demo Admin
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDemoLogin('guru')}
-                        disabled={authLoading}
-                        className="py-2 px-2 bg-white border border-amber-300 text-xs font-semibold text-amber-900 rounded-lg hover:bg-amber-100 transition-colors text-center disabled:opacity-50"
-                      >
-                        Demo Guru (3A)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDemoLogin('orangtua')}
-                        disabled={authLoading}
-                        className="py-2 px-2 bg-white border border-amber-300 text-xs font-semibold text-amber-900 rounded-lg hover:bg-amber-100 transition-colors text-center disabled:opacity-50"
-                      >
-                        Demo Ortu (3A)
-                      </button>
-                    </div>
+                    <ol className="text-xs text-slate-600 space-y-1.5 list-decimal list-inside leading-relaxed">
+                      <li>Masuk dengan akun Google Anda (Orang Tua/Wali, Guru Kelas, atau Admin).</li>
+                      <li>Jika email Anda sudah ditambahkan Admin, dasbor kelas akan terbuka otomatis.</li>
+                      <li>Untuk akun baru yang belum didaftarkan, lengkapi formulir pendaftaran untuk diverifikasi Admin.</li>
+                    </ol>
                   </div>
 
                   {authError && (

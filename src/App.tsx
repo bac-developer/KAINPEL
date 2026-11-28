@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { LogOut } from 'lucide-react';
-import { auth, db, googleProvider, signInAnonymously } from './firebase';
+import { auth, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   DEFAULT_CATEGORIES,
-  DEFAULT_CLASSES,
   DEFAULT_INDICATORS,
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
@@ -180,75 +178,15 @@ function MainApp() {
         summary: `${cred.user.displayName || cred.user.email} masuk ke aplikasi.`,
       });
       return cred.user;
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
       let msg = err instanceof Error ? err.message : String(err);
-      if (err?.code === 'auth/unauthorized-domain') {
-        msg = `Galat Firebase: (auth/unauthorized-domain). Domain pratinjau saat ini belum diotorisasi di Firebase Console. Untuk mengatasinya, tambahkan domain ini ke Firebase Console > Authentication > Settings > Authorized domains. Sebagai alternatif instan tanpa konfigurasi, gunakan tombol "Akses Cepat Mode Demo" di bawah untuk menguji aplikasi secara langsung!`;
+      if (code === 'auth/unauthorized-domain') {
+        const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+        msg = `Domain "${currentHost}" belum masuk daftar Authorized Domains di Firebase Console. Admin sekolah perlu menambahkan domain ini pada menu Firebase Console > Authentication > Settings > Authorized domains.`;
       }
       setAuthError(msg);
       return null;
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async (demoRole: 'admin' | 'guru' | 'orangtua') => {
-    setAuthError('');
-    setAuthLoading(true);
-    try {
-      const cred = await signInAnonymously(auth);
-      const uid = cred.user.uid;
-      const email =
-        demoRole === 'admin'
-          ? BOOTSTRAPPED_ADMIN_EMAIL
-          : demoRole === 'guru'
-          ? 'guru.demo@bopkri.sch.id'
-          : 'ortu.demo@bopkri.sch.id';
-      const fullName =
-        demoRole === 'admin'
-          ? 'Administrator Sekolah (Demo)'
-          : demoRole === 'guru'
-          ? 'Ibu Maria Susanti, S.Pd. (Demo)'
-          : 'Bapak Budi Santoso (Demo)';
-
-      const userRef = doc(db, 'users', uid);
-      const userSnap = await getDoc(userRef);
-      if (!userSnap.exists()) {
-        await setDoc(userRef, {
-          uid,
-          email,
-          fullName,
-          role: demoRole,
-          requestedRole: demoRole === 'admin' ? 'admin' : demoRole === 'guru' ? 'guru' : 'orangtua',
-          status: 'verified',
-          assignedClasses: demoRole === 'guru' ? ['3A', '3B'] : demoRole === 'orangtua' ? ['3A'] : [],
-          requestedClass: '3A',
-          requestedStudentName: demoRole === 'orangtua' ? 'Yohanes Pratama' : '',
-          relationship: demoRole === 'orangtua' ? 'Ayah' : '',
-          nipOrId: demoRole === 'guru' ? 'G-3A-DEMO' : '',
-          rejectionReason: '',
-          verifiedBy: 'system',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      if (demoRole === 'admin') {
-        await ensureAdminBootstrap({ uid, email, displayName: fullName });
-      }
-
-      await logActivity({
-        actorUid: uid,
-        actorName: fullName,
-        actorRole: demoRole,
-        actorClass: '3A',
-        actionType: 'DEMO_LOGIN',
-        targetType: 'auth',
-        targetId: uid,
-        summary: `${fullName} masuk menggunakan Mode Akses Cepat (${demoRole}).`,
-      });
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Gagal masuk mode demo.');
     } finally {
       setAuthLoading(false);
     }
@@ -278,7 +216,6 @@ function MainApp() {
         authLoading={authLoading}
         authError={authError}
         onGoogleLogin={handleGoogleLogin}
-        onDemoLogin={handleDemoLogin}
         onLogout={handleLogout}
       />
     );
