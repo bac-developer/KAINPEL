@@ -17,6 +17,7 @@ import {
 } from '../constants/rubricDefaults';
 import { registerUserProfile, subscribeClassRoster } from '../services/firestoreService';
 import { ClassRoom, ClassRoster, UserProfile } from '../types';
+import schoolFrontImg from '../assets/images/sd_bopkri_gondolayu_tampak_depan.png';
 
 interface AuthPortalProps {
   firebaseUser: FirebaseUser | null;
@@ -559,11 +560,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
             {!imgFailed ? (
               <img
-                src="/src/assets/images/bopkri_courtyard_scene_1795764330163.jpg"
-                alt="Lingkungan belajar SD BOPKRI Gondolayu Yogyakarta"
-                referrerPolicy="no-referrer"
+                src={schoolFrontImg}
+                alt="Tampak depan gedung SD BOPKRI Gondolayu, Jl. Jenderal Sudirman No. 24 Yogyakarta"
                 onError={() => setImgFailed(true)}
-                className="w-full h-64 lg:h-72 object-cover"
+                className="w-full h-64 lg:h-72 object-cover object-center brightness-110 contrast-105"
               />
             ) : (
               <div className="w-full h-64 lg:h-72 bg-slate-100 flex items-center justify-center text-slate-500 text-sm">
