@@ -37,6 +37,7 @@
         "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
         "assignedClasses": { "type": "array", "description": "Class IDs assigned to a teacher or parent." },
         "requestedClass": { "type": "string", "maxLength": 20 },
+        "requestedStudentId": { "type": "string", "maxLength": 128 },
         "requestedStudentName": { "type": "string", "maxLength": 120 },
         "relationship": { "type": "string", "maxLength": 40 },
         "nipOrId": { "type": "string", "maxLength": 40 },
@@ -76,6 +77,17 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "grade", "teacherUids", "teacherNames", "updatedAt"]
+    },
+    "ClassRoster": {
+      "title": "ClassRoster",
+      "description": "Non-PII class student roster catalog used for parent registration dropdown.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "students": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "students", "updatedAt"]
     },
     "Student": {
       "title": "Student",
@@ -258,6 +270,7 @@
         "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
         "assignedClasses": { "type": "array" },
         "requestedClass": { "type": "string", "maxLength": 20 },
+        "requestedStudentId": { "type": "string", "maxLength": 128 },
         "requestedStudentName": { "type": "string", "maxLength": 120 },
         "relationship": { "type": "string", "maxLength": 40 },
         "nipOrId": { "type": "string", "maxLength": 40 },
@@ -310,6 +323,10 @@
     "/classes/{classId}": {
       "schema": { "$ref": "#/entities/ClassRoom" },
       "description": "SD BOPKRI Gondolayu classrooms and assigned teacher UIDs."
+    },
+    "/class_rosters/{classId}": {
+      "schema": { "$ref": "#/entities/ClassRoster" },
+      "description": "Non-PII student name catalog per class for parent registration dropdown."
     },
     "/students/{studentId}": {
       "schema": { "$ref": "#/entities/Student" },

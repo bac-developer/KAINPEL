@@ -33,6 +33,7 @@ export interface UserProfile {
   status: VerificationStatus;
   assignedClasses: string[];
   requestedClass: string;
+  requestedStudentId?: string;
   requestedStudentName: string;
   relationship: string;
   nipOrId: string;
@@ -52,6 +53,7 @@ export interface EmailInvite {
   status: VerificationStatus;
   assignedClasses: string[];
   requestedClass: string;
+  requestedStudentId?: string;
   requestedStudentName: string;
   relationship: string;
   nipOrId: string;
@@ -69,6 +71,19 @@ export interface ClassRoom {
   grade: number;
   teacherUids: string[];
   teacherNames: string[];
+  updatedAt: Timestamp | null;
+}
+
+export interface ClassRosterEntry {
+  id: string;
+  studentName: string;
+  studentNumber: string;
+  linked: boolean;
+}
+
+export interface ClassRoster {
+  classId: string;
+  students: ClassRosterEntry[];
   updatedAt: Timestamp | null;
 }
 

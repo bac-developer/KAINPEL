@@ -70,7 +70,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
-          'assignedClasses', 'requestedClass', 'requestedStudentName',
+          'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
           'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
           'createdAt', 'updatedAt'
         ]) &&
@@ -82,6 +82,7 @@ service cloud.firestore {
         data.status in ['pending', 'verified', 'rejected'] &&
         isValidStringList(data.assignedClasses, 12) &&
         data.requestedClass is string && data.requestedClass.size() <= 20 &&
+        (!('requestedStudentId' in data) || (data.requestedStudentId is string && data.requestedStudentId.size() <= 128)) &&
         data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
         data.relationship is string && data.relationship.size() <= 40 &&
         data.nipOrId is string && data.nipOrId.size() <= 40 &&
@@ -100,7 +101,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
-          'status', 'assignedClasses', 'requestedClass', 'requestedStudentName',
+          'status', 'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
           'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
           'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
         ]) &&
@@ -113,6 +114,7 @@ service cloud.firestore {
         data.status in ['pending', 'verified', 'rejected'] &&
         isValidStringList(data.assignedClasses, 12) &&
         data.requestedClass is string && data.requestedClass.size() <= 20 &&
+        (!('requestedStudentId' in data) || (data.requestedStudentId is string && data.requestedStudentId.size() <= 128)) &&
         data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
         data.relationship is string && data.relationship.size() <= 40 &&
         data.nipOrId is string && data.nipOrId.size() <= 40 &&
@@ -133,6 +135,25 @@ service cloud.firestore {
         data.grade is number && data.grade >= 1 && data.grade <= 6 &&
         isValidStringList(data.teacherUids, 10) &&
         isValidStringList(data.teacherNames, 10) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClassRoster(data) {
+      return data.keys().hasAll(['classId', 'students', 'updatedAt']) &&
+        data.keys().hasOnly(['classId', 'students', 'updatedAt']) &&
+        isValidId(data.classId) &&
+        data.classId.size() <= 20 &&
+        data.students is list &&
+        data.students.size() <= 100 &&
+        (data.students.size() == 0 || (
+          data.students[0] is map &&
+          data.students[0].keys().hasAll(['id', 'studentName', 'studentNumber', 'linked']) &&
+          data.students[0].keys().hasOnly(['id', 'studentName', 'studentNumber', 'linked']) &&
+          isValidId(data.students[0].id) &&
+          data.students[0].studentName is string && data.students[0].studentName.size() >= 1 && data.students[0].studentName.size() <= 120 &&
+          data.students[0].studentNumber is string && data.students[0].studentNumber.size() <= 30 &&
+          data.students[0].linked is bool
+        )) &&
         data.updatedAt is timestamp;
     }
 
@@ -358,7 +379,7 @@ service cloud.firestore {
             incoming().requestedRole in ['orangtua', 'guru'] &&
             incoming().assignedClasses == existing().assignedClasses &&
             incoming().verifiedBy == existing().verifiedBy &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'requestedRole', 'requestedClass', 'requestedStudentName', 'relationship', 'nipOrId', 'status', 'rejectionReason', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'requestedRole', 'requestedClass', 'requestedStudentId', 'requestedStudentName', 'relationship', 'nipOrId', 'status', 'rejectionReason', 'updatedAt'])
           )
         );
       allow delete: if isValidId(uid) && (
@@ -431,6 +452,19 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['teacherUids', 'updatedAt'])
           )
         );
+      allow delete: if isValidId(classId) && isAdmin();
+    }
+
+    // 3b. Class Rosters Collection (Non-PII student name catalog for Parent registration dropdown)
+    match /class_rosters/{classId} {
+      allow get: if isValidId(classId) && isEmailVerified();
+      allow list: if isAdmin();
+      allow create: if isValidId(classId) && isAdmin() && isValidClassRoster(incoming()) &&
+        incoming().classId == classId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(classId) && isAdmin() && isValidClassRoster(incoming()) &&
+        incoming().classId == existing().classId &&
+        incoming().updatedAt == request.time;
       allow delete: if isValidId(classId) && isAdmin();
     }
 

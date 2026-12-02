@@ -1,17 +1,21 @@
 import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   Activity,
   AlertTriangle,
   BookOpenCheck,
   CheckCircle2,
+  Download,
   Edit3,
   FileCheck2,
+  FileSpreadsheet,
   Plus,
   RotateCcw,
   Save,
   Search,
   ShieldAlert,
   Trash2,
+  Upload,
   UserCheck,
   UserPlus,
   Users,
@@ -27,13 +31,17 @@ import {
   getTodayIsoDate,
 } from '../constants/rubricDefaults';
 import {
+  adminBulkImportStudents,
   adminCreateUser,
   adminDeleteDailyAssessment,
   adminDeleteStudent,
   adminSaveRubricConfig,
   adminSaveStudent,
   adminVerifyOrUpdateUser,
+  BulkImportStudentRow,
+  normalizeClassId,
   saveDailyAssessment,
+  syncAllClassRosters,
 } from '../services/firestoreService';
 import {
   ActivityLog,
@@ -87,6 +95,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editRole, setEditRole] = useState<UserRole>('orangtua');
   const [editStatus, setEditStatus] = useState<VerificationStatus>('verified');
   const [editClasses, setEditClasses] = useState<string[]>([]);
+  const [editStudentId, setEditStudentId] = useState('');
   const [editStudentName, setEditStudentName] = useState('');
   const [editRelationship, setEditRelationship] = useState('');
   const [editNipOrId, setEditNipOrId] = useState('');
@@ -100,6 +109,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newRole, setNewRole] = useState<'orangtua' | 'guru' | 'kepala_sekolah' | 'admin'>('orangtua');
   const [newStatus, setNewStatus] = useState<VerificationStatus>('verified');
   const [newClasses, setNewClasses] = useState<string[]>(['1A']);
+  const [newStudentId, setNewStudentId] = useState('');
   const [newStudentName, setNewStudentName] = useState('');
   const [newRelationship, setNewRelationship] = useState('Orang Tua/Wali');
   const [newNipOrId, setNewNipOrId] = useState('');
@@ -117,6 +127,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [stuParentName, setStuParentName] = useState('');
   const [stuRel, setStuRel] = useState('Orang Tua/Wali');
   const [savingStudent, setSavingStudent] = useState(false);
+
+  // Excel import modal state
+  interface ParsedExcelPreviewRow extends BulkImportStudentRow {
+    rowNumber: number;
+    status: 'valid' | 'duplicate' | 'error';
+    reason: string;
+  }
+  const [showExcelModal, setShowExcelModal] = useState(false);
+  const [excelFileName, setExcelFileName] = useState('');
+  const [excelRows, setExcelRows] = useState<ParsedExcelPreviewRow[]>([]);
+  const [excelUpdateExisting, setExcelUpdateExisting] = useState(false);
+  const [excelError, setExcelError] = useState('');
+  const [importingExcel, setImportingExcel] = useState(false);
+  const hasSyncedRostersRef = React.useRef(false);
 
   // Assessments moderation state
   const [assessClassFilter, setAssessClassFilter] = useState<string>('ALL');
@@ -153,9 +177,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [rubric, rubricLoadedFromProps]);
 
+  React.useEffect(() => {
+    if (!hasSyncedRostersRef.current && students.length > 0) {
+      hasSyncedRostersRef.current = true;
+      syncAllClassRosters(students).catch(() => {
+        // Non-blocking sync for existing student catalog
+      });
+    }
+  }, [students]);
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 3000);
+    setTimeout(() => setToastMsg(''), 3500);
   };
 
   const classList = classes.length > 0 ? classes : DEFAULT_CLASSES.map((c) => ({ ...c, teacherUids: [], teacherNames: [], updatedAt: null }));
@@ -222,6 +255,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [assessments, assessClassFilter, assessDateFilter]);
 
   const openEditUserModal = (u: UserProfile) => {
+    const initialClass =
+      u.assignedClasses[0] || u.requestedClass || '1A';
+    const preLinkedStudent =
+      (u.requestedStudentId && students.find((s) => s.id === u.requestedStudentId)) ||
+      students.find((s) => s.parentUid === u.uid) ||
+      students.find(
+        (s) =>
+          s.classId === initialClass &&
+          !s.parentUid &&
+          u.requestedStudentName &&
+          s.studentName.trim().toLowerCase() === u.requestedStudentName.trim().toLowerCase()
+      );
+
     setEditingUser(u);
     setEditFullName(u.fullName);
     setEditRole(u.role === 'pending' ? u.requestedRole : u.role);
@@ -233,7 +279,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ? [u.requestedClass]
         : ['1A']
     );
-    setEditStudentName(u.requestedStudentName);
+    setEditStudentId(preLinkedStudent?.id || '');
+    setEditStudentName(preLinkedStudent?.studentName || u.requestedStudentName);
     setEditRelationship(u.relationship || 'Orang Tua/Wali');
     setEditNipOrId(u.nipOrId || '');
     setEditRejectionReason(u.rejectionReason || '');
@@ -261,6 +308,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         newRole: editStatus === 'verified' ? editRole : 'pending',
         newStatus: editStatus,
         newAssignedClasses: normalizedClasses,
+        targetStudentId: editRole === 'orangtua' ? editStudentId : '',
         newStudentName: editStudentName,
         newRelationship: editRelationship,
         newNipOrId: editNipOrId,
@@ -281,6 +329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setNewRole('orangtua');
     setNewStatus('verified');
     setNewClasses(['1A']);
+    setNewStudentId('');
     setNewStudentName('');
     setNewRelationship('Orang Tua/Wali');
     setNewNipOrId('');
@@ -310,6 +359,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         role: newRole,
         status: newStatus,
         assignedClasses: normalizedClasses,
+        existingStudentId: newRole === 'orangtua' ? newStudentId : '',
         studentName: newStudentName,
         relationship: newRelationship,
         nipOrId: newNipOrId,
@@ -347,8 +397,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         studentName: stuName,
         studentNumber: stuNumber,
         classId: stuClass,
+        previousClassId: editingStudent?.classId,
         parentUid: stuParentUid,
-        parentName: stuParentName || 'Orang Tua/Wali',
+        parentName: stuParentName || 'Belum Terhubung',
         relationship: stuRel,
         active: true,
         allUsers: users,
@@ -357,6 +408,188 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showToast(`Data siswa ${stuName} tersimpan.`);
     } finally {
       setSavingStudent(false);
+    }
+  };
+
+  const handleDownloadExcelTemplate = () => {
+    const sampleRows = [
+      {
+        Kelas: '1A',
+        'Nama Siswa': 'Yohanes Pratama',
+        'No Absen / NIS': '101',
+        'Nama Orang Tua (Opsional)': 'Budi Santoso',
+        'Hubungan (Opsional)': 'Ayah',
+      },
+      {
+        Kelas: '1A',
+        'Nama Siswa': 'Maria Clarissa',
+        'No Absen / NIS': '102',
+        'Nama Orang Tua (Opsional)': '',
+        'Hubungan (Opsional)': '',
+      },
+      {
+        Kelas: '3B',
+        'Nama Siswa': 'Andreas Nugroho',
+        'No Absen / NIS': '305',
+        'Nama Orang Tua (Opsional)': 'Siti Rahayu',
+        'Hubungan (Opsional)': 'Ibu',
+      },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 18 }, { wch: 26 }, { wch: 20 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Daftar Siswa');
+    XLSX.writeFile(wb, 'Template_Daftar_Siswa_SD_BOPKRI.xlsx');
+  };
+
+  const openExcelModal = () => {
+    setExcelFileName('');
+    setExcelRows([]);
+    setExcelUpdateExisting(false);
+    setExcelError('');
+    setShowExcelModal(true);
+  };
+
+  const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    setExcelError('');
+    setExcelRows([]);
+    if (!file) return;
+    setExcelFileName(file.name);
+
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) {
+        setExcelError('File Excel tidak memiliki lembar kerja (sheet).');
+        return;
+      }
+      const rawObjects = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[firstSheet], {
+        defval: '',
+      });
+      if (rawObjects.length === 0) {
+        setExcelError('Tidak ditemukan baris data siswa pada file yang diunggah.');
+        return;
+      }
+
+      const validClassIds = new Set(classList.map((c) => c.id.toUpperCase()));
+      const seenKeys = new Set<string>();
+      const parsed: ParsedExcelPreviewRow[] = [];
+
+      const pickCol = (row: Record<string, unknown>, matchers: RegExp[]): string => {
+        for (const [key, val] of Object.entries(row)) {
+          const normKey = key.trim().toLowerCase();
+          if (matchers.some((rx) => rx.test(normKey))) {
+            return String(val ?? '').trim().slice(0, 120);
+          }
+        }
+        return '';
+      };
+
+      const capped = rawObjects.slice(0, 500);
+      for (let i = 0; i < capped.length; i++) {
+        const raw = capped[i];
+        const rawClass = pickCol(raw, [/^kelas/i, /class/i, /rombel/i]);
+        const rawName = pickCol(raw, [
+          /nama\s*siswa/i,
+          /nama\s*murid/i,
+          /nama\s*lengkap/i,
+          /nama\s*anak/i,
+          /^nama$/i,
+        ]);
+        const rawNum = pickCol(raw, [/nis/i, /absen/i, /^no\.?$/i, /nomor/i]);
+        const rawParent = pickCol(raw, [/orang\s*tua/i, /ortu/i, /wali/i]);
+        const rawRel = pickCol(raw, [/hubungan/i, /relasi/i]);
+
+        const classId = normalizeClassId(rawClass);
+        const studentName = rawName.trim().slice(0, 120);
+        const studentNumber = rawNum.trim().slice(0, 30);
+        const parentName = rawParent.trim().slice(0, 120);
+        const relationship = rawRel.trim().slice(0, 40) || 'Orang Tua/Wali';
+
+        if (!studentName && !classId) continue;
+
+        let status: 'valid' | 'duplicate' | 'error' = 'valid';
+        let reason = 'Siap diimpor';
+
+        if (studentName.length < 2) {
+          status = 'error';
+          reason = 'Nama siswa kosong atau terlalu pendek';
+        } else if (!classId || !validClassIds.has(classId)) {
+          status = 'error';
+          reason = classId ? `Kelas "${classId}" tidak tersedia` : 'Kolom Kelas kosong';
+        } else {
+          const dupKey = `${classId}::${studentName.toLowerCase()}`;
+          const existsInDb = students.some(
+            (s) =>
+              s.classId === classId &&
+              (s.studentName.trim().toLowerCase() === studentName.toLowerCase() ||
+                (studentNumber && s.studentNumber && s.studentNumber.trim().toLowerCase() === studentNumber.toLowerCase()))
+          );
+          if (seenKeys.has(dupKey)) {
+            status = 'error';
+            reason = 'Duplikat di dalam file Excel';
+          } else if (existsInDb) {
+            status = 'duplicate';
+            reason = 'Sudah ada di kelas ini';
+          }
+          seenKeys.add(dupKey);
+        }
+
+        parsed.push({
+          rowNumber: i + 2,
+          classId,
+          studentName,
+          studentNumber,
+          parentName,
+          relationship,
+          status,
+          reason,
+        });
+      }
+
+      if (parsed.length === 0) {
+        setExcelError(
+          'Kolom tidak dikenali. Gunakan header "Kelas" dan "Nama Siswa" (atau unduh template terlebih dahulu).'
+        );
+        return;
+      }
+
+      setExcelRows(parsed);
+    } catch {
+      setExcelError('Gagal membaca file Excel. Pastikan format file adalah .xlsx, .xls, atau .csv yang valid.');
+    }
+  };
+
+  const handleConfirmExcelImport = async () => {
+    const actionable = excelRows.filter(
+      (r) => r.status === 'valid' || (excelUpdateExisting && r.status === 'duplicate')
+    );
+    if (actionable.length === 0) {
+      setExcelError('Tidak ada baris valid yang siap diimpor.');
+      return;
+    }
+
+    setImportingExcel(true);
+    setExcelError('');
+    try {
+      const res = await adminBulkImportStudents({
+        adminUid: adminProfile.uid,
+        adminName: adminProfile.fullName,
+        rows: actionable,
+        updateExisting: excelUpdateExisting,
+        allUsers: users,
+        existingStudents: students,
+      });
+      setShowExcelModal(false);
+      showToast(
+        `Impor Excel selesai: ${res.createdCount} siswa ditambahkan, ${res.updatedCount} diperbarui, ${res.skippedCount} dilewati. Daftar murid otomatis terhubung ke Guru Kelas & dropdown Orang Tua.`
+      );
+    } catch (err) {
+      setExcelError(err instanceof Error ? err.message : 'Gagal mengimpor daftar siswa.');
+    } finally {
+      setImportingExcel(false);
     }
   };
 
@@ -761,6 +994,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={handleDownloadExcelTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Template Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={openExcelModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1B365D] bg-white border border-[#1B365D] rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Upload Excel Siswa
+                </button>
                 <button
                   type="button"
                   onClick={() => openStudentModal()}
@@ -1298,44 +1547,85 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
 
-              {editRole === 'orangtua' && (
-                <>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Kelas Siswa</label>
-                      <select
-                        value={editClasses[0] || '1A'}
-                        onChange={(e) => setEditClasses([e.target.value])}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                      >
-                        {classList.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+              {editRole === 'orangtua' && (() => {
+                const selectedClass = editClasses[0] || '1A';
+                const classStudentOptions = students
+                  .filter(
+                    (s) =>
+                      s.classId === selectedClass &&
+                      (!s.parentUid || s.parentUid === editingUser.uid || s.id === editStudentId)
+                  )
+                  .sort((a, b) => a.studentName.localeCompare(b.studentName));
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Kelas Siswa</label>
+                        <select
+                          value={selectedClass}
+                          onChange={(e) => {
+                            setEditClasses([e.target.value]);
+                            setEditStudentId('');
+                          }}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        >
+                          {classList.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Hubungan</label>
+                        <input
+                          type="text"
+                          value={editRelationship}
+                          onChange={(e) => setEditRelationship(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        />
+                      </div>
                     </div>
+                    {classStudentOptions.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Tautkan ke Siswa Terdaftar (Kelas {selectedClass})
+                        </label>
+                        <select
+                          value={editStudentId}
+                          onChange={(e) => {
+                            const sid = e.target.value;
+                            setEditStudentId(sid);
+                            const found = classStudentOptions.find((s) => s.id === sid);
+                            if (found) setEditStudentName(found.studentName);
+                          }}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        >
+                          <option value="">-- Buat data siswa baru / ketik manual --</option>
+                          {classStudentOptions.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.studentName}
+                              {s.studentNumber ? ` (#${s.studentNumber})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Hubungan</label>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap Siswa</label>
                       <input
                         type="text"
-                        value={editRelationship}
-                        onChange={(e) => setEditRelationship(e.target.value)}
+                        value={editStudentName}
+                        onChange={(e) => {
+                          setEditStudentName(e.target.value);
+                          if (editStudentId) setEditStudentId('');
+                        }}
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                       />
                     </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Nama Lengkap Siswa</label>
-                    <input
-                      type="text"
-                      value={editStudentName}
-                      onChange={(e) => setEditStudentName(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </>
-              )}
+                  </>
+                );
+              })()}
 
               {editRole === 'guru' && (
                 <div>
@@ -1520,49 +1810,86 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </>
               )}
 
-              {newRole === 'orangtua' && (
-                <>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Kelas Siswa</label>
-                      <select
-                        value={newClasses[0] || '1A'}
-                        onChange={(e) => setNewClasses([e.target.value])}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                      >
-                        {classList.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+              {newRole === 'orangtua' && (() => {
+                const selectedClass = newClasses[0] || '1A';
+                const availableStudents = students
+                  .filter((s) => s.classId === selectedClass && !s.parentUid)
+                  .sort((a, b) => a.studentName.localeCompare(b.studentName));
+                return (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Kelas Siswa</label>
+                        <select
+                          value={selectedClass}
+                          onChange={(e) => {
+                            setNewClasses([e.target.value]);
+                            setNewStudentId('');
+                          }}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        >
+                          {classList.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Hubungan</label>
+                        <input
+                          type="text"
+                          value={newRelationship}
+                          onChange={(e) => setNewRelationship(e.target.value)}
+                          placeholder="Ayah / Ibu / Wali"
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        />
+                      </div>
                     </div>
+                    {availableStudents.length > 0 && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Pilih Siswa dari Daftar Kelas {selectedClass} (opsional)
+                        </label>
+                        <select
+                          value={newStudentId}
+                          onChange={(e) => {
+                            const sid = e.target.value;
+                            setNewStudentId(sid);
+                            const found = availableStudents.find((s) => s.id === sid);
+                            if (found) setNewStudentName(found.studentName);
+                          }}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                        >
+                          <option value="">-- Buat data siswa baru / ketik manual --</option>
+                          {availableStudents.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.studentName}
+                              {s.studentNumber ? ` (#${s.studentNumber})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">Hubungan</label>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Nama Lengkap Siswa {newStatus === 'verified' ? '(Otomatis terhubung ke kelas)' : '(opsional)'}
+                      </label>
                       <input
                         type="text"
-                        value={newRelationship}
-                        onChange={(e) => setNewRelationship(e.target.value)}
-                        placeholder="Ayah / Ibu / Wali"
+                        value={newStudentName}
+                        onChange={(e) => {
+                          setNewStudentName(e.target.value);
+                          if (newStudentId) setNewStudentId('');
+                        }}
+                        placeholder="Contoh: Yohanes Pratama"
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                        required={newStatus === 'verified' && !newStudentId}
                       />
                     </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Nama Lengkap Siswa {newStatus === 'verified' ? '(Otomatis ditambahkan ke kelas)' : '(opsional)'}
-                    </label>
-                    <input
-                      type="text"
-                      value={newStudentName}
-                      onChange={(e) => setNewStudentName(e.target.value)}
-                      placeholder="Contoh: Yohanes Pratama"
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                      required={newStatus === 'verified'}
-                    />
-                  </div>
-                </>
-              )}
+                  </>
+                );
+              })()}
 
               {newRole === 'kepala_sekolah' && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
@@ -1755,6 +2082,198 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: UPLOAD EXCEL DAFTAR SISWA */}
+      {showExcelModal && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-4xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3 gap-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Upload Daftar Siswa Menggunakan Excel
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Siswa yang diunggah otomatis masuk ke Guru Kelas sesuai kelasnya dan tersedia di pilihan nama murid saat Orang Tua mendaftar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExcelModal(false)}
+                className="p-1 text-slate-500 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 space-y-1">
+                <p className="font-semibold text-slate-800">
+                  Format Kolom Excel (.xlsx, .xls, atau .csv):
+                </p>
+                <p>
+                  Wajib memiliki kolom <span className="font-mono font-semibold text-slate-800">Kelas</span> (contoh: 1A, 3B) dan{' '}
+                  <span className="font-mono font-semibold text-slate-800">Nama Siswa</span>. Kolom opsional:{' '}
+                  <span className="font-mono">No Absen / NIS</span>, <span className="font-mono">Nama Orang Tua</span>,{' '}
+                  <span className="font-mono">Hubungan</span>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadExcelTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1B365D] bg-white border border-[#1B365D] rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Unduh Template
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Pilih File Excel Daftar Siswa
+              </label>
+              <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-lg p-5 cursor-pointer hover:border-[#1B365D] hover:bg-slate-50 transition-colors">
+                <Upload className="w-6 h-6 text-[#1B365D] mb-1.5" />
+                <span className="text-xs font-semibold text-slate-800">
+                  {excelFileName || 'Klik untuk memilih file .xlsx, .xls, atau .csv'}
+                </span>
+                <span className="text-[11px] text-slate-500 mt-0.5">Maksimal 500 baris per unggahan</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleExcelFileChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {excelError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                {excelError}
+              </div>
+            )}
+
+            {excelRows.length > 0 && (() => {
+              const validCount = excelRows.filter((r) => r.status === 'valid').length;
+              const dupCount = excelRows.filter((r) => r.status === 'duplicate').length;
+              const errCount = excelRows.filter((r) => r.status === 'error').length;
+              const readyCount = validCount + (excelUpdateExisting ? dupCount : 0);
+
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="font-semibold text-emerald-700">
+                        Baru & Siap Impor: <span className="font-mono tabular-nums">{validCount}</span>
+                      </span>
+                      <span className="font-semibold text-amber-700">
+                        Sudah Terdaftar: <span className="font-mono tabular-nums">{dupCount}</span>
+                      </span>
+                      <span className="font-semibold text-red-700">
+                        Tidak Valid: <span className="font-mono tabular-nums">{errCount}</span>
+                      </span>
+                    </div>
+                    {dupCount > 0 && (
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={excelUpdateExisting}
+                          onChange={(e) => setExcelUpdateExisting(e.target.checked)}
+                        />
+                        <span>Perbarui data siswa yang sudah ada</span>
+                      </label>
+                    )}
+                  </div>
+
+                  <div className="border border-slate-200 rounded-lg overflow-hidden max-h-72 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                        <tr>
+                          <th className="py-2 px-3">Baris</th>
+                          <th className="py-2 px-3">Kelas</th>
+                          <th className="py-2 px-3">Nama Siswa</th>
+                          <th className="py-2 px-3">NIS / Absen</th>
+                          <th className="py-2 px-3">Guru Kelas Otomatis</th>
+                          <th className="py-2 px-3">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {excelRows.slice(0, 100).map((row) => {
+                          const clsObj = classList.find((c) => c.id === row.classId);
+                          const teacherLabel =
+                            clsObj && clsObj.teacherNames.length > 0
+                              ? clsObj.teacherNames.join(', ')
+                              : 'Menunggu guru kelas';
+                          return (
+                            <tr
+                              key={row.rowNumber}
+                              className={
+                                row.status === 'error'
+                                  ? 'bg-red-50/50'
+                                  : row.status === 'duplicate'
+                                  ? 'bg-amber-50/40'
+                                  : ''
+                              }
+                            >
+                              <td className="py-2 px-3 font-mono text-slate-500">{row.rowNumber}</td>
+                              <td className="py-2 px-3 font-mono font-semibold text-[#1B365D]">
+                                {row.classId || '—'}
+                              </td>
+                              <td className="py-2 px-3 font-medium text-slate-900">
+                                {row.studentName || '—'}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-slate-600">
+                                {row.studentNumber || '—'}
+                              </td>
+                              <td className="py-2 px-3 text-slate-600">{teacherLabel}</td>
+                              <td className="py-2 px-3 font-semibold">
+                                {row.status === 'valid' ? (
+                                  <span className="text-emerald-700">Siap Impor</span>
+                                ) : row.status === 'duplicate' ? (
+                                  <span className="text-amber-700">
+                                    {excelUpdateExisting ? 'Akan Diperbarui' : 'Duplikat (Lewati)'}
+                                  </span>
+                                ) : (
+                                  <span className="text-red-700">{row.reason}</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {excelRows.length > 100 && (
+                    <p className="text-[11px] text-slate-500">
+                      Menampilkan 100 dari {excelRows.length} baris dalam pratinjau. Seluruh baris valid tetap akan diimpor.
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setShowExcelModal(false)}
+                      className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={importingExcel || readyCount === 0}
+                      onClick={handleConfirmExcelImport}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] disabled:opacity-50"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {importingExcel
+                        ? 'Mengimpor Data...'
+                        : `Impor ${readyCount} Siswa ke Sistem`}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

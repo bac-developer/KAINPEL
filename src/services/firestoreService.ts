@@ -33,6 +33,8 @@ import {
   ChecklistStatus,
   CheckValue,
   ClassRoom,
+  ClassRoster,
+  ClassRosterEntry,
   DailyAssessment,
   EmailInvite,
   RubricConfig,
@@ -60,6 +62,89 @@ export function emailToInviteKey(email: string): string {
     .replace(/[^a-z0-9]/g, '_')
     .slice(0, VALIDATION_LIMITS.ID_MAX);
   return cleaned || `invite_${Date.now()}`;
+}
+
+export function normalizeClassId(raw: string): string {
+  const cleaned = (raw || '')
+    .toUpperCase()
+    .replace(/KELAS/g, '')
+    .replace(/[^0-9A-Z]/g, '')
+    .trim()
+    .slice(0, VALIDATION_LIMITS.CLASS_ID_MAX);
+  return cleaned;
+}
+
+async function commitBatchOps(
+  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>
+) {
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const slice = ops.slice(i, i + CHUNK_SIZE);
+    for (const op of slice) {
+      op(batch);
+    }
+    await batch.commit();
+  }
+}
+
+export function buildRosterEntriesForClass(students: Student[], classId: string): ClassRosterEntry[] {
+  return students
+    .filter((s) => s.classId === classId && s.active !== false)
+    .sort((a, b) => a.studentName.localeCompare(b.studentName))
+    .slice(0, 100)
+    .map((s) => ({
+      id: sanitizeId(s.id),
+      studentName: clampStr(s.studentName, VALIDATION_LIMITS.NAME_MAX) || 'Siswa',
+      studentNumber: clampStr(s.studentNumber, VALIDATION_LIMITS.STUDENT_NUM_MAX),
+      linked: Boolean(s.parentUid && s.parentUid.trim() !== ''),
+    }));
+}
+
+export async function syncClassRosterFromStudents(classId: string, allStudents?: Student[]) {
+  const cleanClassId = sanitizeId(classId);
+  const path = `class_rosters/${cleanClassId}`;
+  try {
+    let classStudents: Student[];
+    if (allStudents) {
+      classStudents = allStudents.filter((s) => s.classId === classId);
+    } else {
+      const snap = await getDocs(query(collection(db, 'students'), where('classId', '==', classId)));
+      classStudents = snap.docs.map((d) => d.data() as Student);
+    }
+    const entries = buildRosterEntriesForClass(classStudents, classId);
+    await setDoc(doc(db, 'class_rosters', cleanClassId), {
+      classId: cleanClassId,
+      students: entries,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function syncAllClassRosters(allStudents: Student[]) {
+  try {
+    const classIds = new Set<string>(DEFAULT_CLASSES.map((c) => c.id));
+    for (const s of allStudents) {
+      if (s.classId) classIds.add(s.classId);
+    }
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const cid of classIds) {
+      const cleanCid = sanitizeId(cid);
+      const entries = buildRosterEntriesForClass(allStudents, cid);
+      ops.push((batch) => {
+        batch.set(doc(db, 'class_rosters', cleanCid), {
+          classId: cleanCid,
+          students: entries,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+    await commitBatchOps(ops);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'class_rosters');
+  }
 }
 
 export async function logActivity(params: {
@@ -231,12 +316,14 @@ export async function registerUserProfile(params: {
   fullName: string;
   requestedRole: 'orangtua' | 'guru';
   requestedClass: string;
+  requestedStudentId?: string;
   requestedStudentName: string;
   relationship: string;
   nipOrId: string;
   isResubmit?: boolean;
 }) {
   const path = `users/${params.uid}`;
+  const cleanStudentId = params.requestedStudentId ? sanitizeId(params.requestedStudentId) : '';
   try {
     const ref = doc(db, 'users', params.uid);
     if (params.isResubmit) {
@@ -244,6 +331,7 @@ export async function registerUserProfile(params: {
         fullName: clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX),
         requestedRole: params.requestedRole,
         requestedClass: clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX),
+        requestedStudentId: params.requestedRole === 'orangtua' ? cleanStudentId : '',
         requestedStudentName: clampStr(params.requestedStudentName, VALIDATION_LIMITS.NAME_MAX),
         relationship: clampStr(params.relationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
         nipOrId: clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX),
@@ -261,6 +349,7 @@ export async function registerUserProfile(params: {
         status: 'pending',
         assignedClasses: [],
         requestedClass: clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX),
+        requestedStudentId: params.requestedRole === 'orangtua' ? cleanStudentId : '',
         requestedStudentName: clampStr(params.requestedStudentName, VALIDATION_LIMITS.NAME_MAX),
         relationship: clampStr(params.relationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
         nipOrId: clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX),
@@ -307,47 +396,77 @@ export async function syncClassTeacherAssignments(allUsers: UserProfile[]) {
       }
     }
 
-    const batch = writeBatch(db);
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
     for (const [cid, info] of Object.entries(classTeacherMap)) {
       const def = DEFAULT_CLASSES.find((c) => c.id === cid);
-      batch.set(
-        doc(db, 'classes', cid),
-        {
-          id: cid,
-          name: def ? def.name : `Kelas ${cid}`,
-          grade: def ? def.grade : Number(cid.replace(/\D/g, '')) || 1,
-          teacherUids: info.uids,
-          teacherNames: info.names,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      ops.push((batch) => {
+        batch.set(
+          doc(db, 'classes', cid),
+          {
+            id: cid,
+            name: def ? def.name : `Kelas ${cid}`,
+            grade: def ? def.grade : Number(cid.replace(/\D/g, '')) || 1,
+            teacherUids: info.uids,
+            teacherNames: info.names,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      });
     }
 
     const studentsSnap = await getDocs(collection(db, 'students'));
     studentsSnap.forEach((sDoc) => {
       const sData = sDoc.data() as Student;
       const teacherUids = classTeacherMap[sData.classId]?.uids || [];
-      batch.update(sDoc.ref, { teacherUids, updatedAt: serverTimestamp() });
+      ops.push((batch) => batch.update(sDoc.ref, { teacherUids, updatedAt: serverTimestamp() }));
     });
 
     const assessmentsSnap = await getDocs(collection(db, 'daily_assessments'));
     assessmentsSnap.forEach((aDoc) => {
       const aData = aDoc.data() as DailyAssessment;
       const teacherUids = classTeacherMap[aData.classId]?.uids || [];
-      batch.update(aDoc.ref, { teacherUids, updatedAt: serverTimestamp() });
+      ops.push((batch) => batch.update(aDoc.ref, { teacherUids, updatedAt: serverTimestamp() }));
     });
 
     const reflectionsSnap = await getDocs(collection(db, 'weekly_reflections'));
     reflectionsSnap.forEach((rDoc) => {
       const rData = rDoc.data() as WeeklyReflection;
       const teacherUids = classTeacherMap[rData.classId]?.uids || [];
-      batch.update(rDoc.ref, { teacherUids, updatedAt: serverTimestamp() });
+      ops.push((batch) => batch.update(rDoc.ref, { teacherUids, updatedAt: serverTimestamp() }));
     });
 
-    await batch.commit();
+    await commitBatchOps(ops);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'classes');
+  }
+}
+
+async function syncStudentParentUidOnRecords(studentId: string, parentUid: string, parentName: string) {
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  const assessSnap = await getDocs(query(collection(db, 'daily_assessments'), where('studentId', '==', studentId)));
+  assessSnap.forEach((d) => {
+    ops.push((batch) =>
+      batch.update(d.ref, {
+        parentUid,
+        parentName,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+  const refSnap = await getDocs(query(collection(db, 'weekly_reflections'), where('studentId', '==', studentId)));
+  refSnap.forEach((d) => {
+    ops.push((batch) =>
+      batch.update(d.ref, {
+        parentUid,
+        parentName,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+  if (ops.length > 0) {
+    await commitBatchOps(ops);
   }
 }
 
@@ -359,6 +478,7 @@ export async function adminVerifyOrUpdateUser(params: {
   newRole: UserRole;
   newStatus: VerificationStatus;
   newAssignedClasses: string[];
+  targetStudentId?: string;
   newStudentName: string;
   newRelationship: string;
   newNipOrId: string;
@@ -369,12 +489,17 @@ export async function adminVerifyOrUpdateUser(params: {
   const path = `users/${params.targetUser.uid}`;
   try {
     const cleanClasses = params.newAssignedClasses.slice(0, 12);
+    const chosenStudentId = params.targetStudentId
+      ? sanitizeId(params.targetStudentId)
+      : params.targetUser.requestedStudentId || '';
+
     await updateDoc(doc(db, 'users', params.targetUser.uid), {
       fullName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
       role: params.newRole,
       status: params.newStatus,
       assignedClasses: cleanClasses,
       requestedClass: cleanClasses[0] || params.targetUser.requestedClass,
+      requestedStudentId: params.newRole === 'orangtua' ? chosenStudentId : '',
       requestedStudentName: clampStr(params.newStudentName, VALIDATION_LIMITS.NAME_MAX),
       relationship: clampStr(params.newRelationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
       nipOrId: clampStr(params.newNipOrId, VALIDATION_LIMITS.NIP_MAX),
@@ -412,26 +537,51 @@ export async function adminVerifyOrUpdateUser(params: {
     );
 
     let linkedStudentIdForInvite = '';
+    const affectedClasses = new Set<string>();
+
     if (params.newRole === 'orangtua' && params.newStatus === 'verified') {
       const targetClassId = cleanClasses[0] || params.targetUser.requestedClass || '1A';
+      affectedClasses.add(targetClassId);
+
       const teacherUids = updatedUsersList
         .filter((u) => u.role === 'guru' && u.status === 'verified' && u.assignedClasses.includes(targetClassId))
         .map((u) => u.uid)
         .slice(0, 10);
 
-      const linkedStudent = params.existingStudents.find((s) => s.parentUid === params.targetUser.uid);
-      const stuName = clampStr(params.newStudentName || params.targetUser.requestedStudentName || 'Siswa Baru', VALIDATION_LIMITS.NAME_MAX);
+      const stuName = clampStr(
+        params.newStudentName || params.targetUser.requestedStudentName || 'Siswa Baru',
+        VALIDATION_LIMITS.NAME_MAX
+      );
+      const cleanParentName = clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX);
+      const cleanRel = clampStr(params.newRelationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX);
 
-      if (linkedStudent) {
-        linkedStudentIdForInvite = linkedStudent.id;
-        await updateDoc(doc(db, 'students', linkedStudent.id), {
-          studentName: stuName,
-          classId: targetClassId,
-          parentName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
-          relationship: clampStr(params.newRelationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX),
+      // Prefer explicit targetStudentId -> already linked to this parent -> unlinked student matching name & class
+      const byTargetId = chosenStudentId
+        ? params.existingStudents.find((s) => s.id === chosenStudentId)
+        : undefined;
+      const byParent = params.existingStudents.find((s) => s.parentUid === params.targetUser.uid);
+      const byNameMatch = params.existingStudents.find(
+        (s) =>
+          s.classId === targetClassId &&
+          !s.parentUid &&
+          s.studentName.trim().toLowerCase() === stuName.trim().toLowerCase()
+      );
+
+      const studentToUpdate = byTargetId || byParent || byNameMatch;
+
+      if (studentToUpdate) {
+        affectedClasses.add(studentToUpdate.classId);
+        linkedStudentIdForInvite = studentToUpdate.id;
+        await updateDoc(doc(db, 'students', studentToUpdate.id), {
+          studentName: byTargetId ? studentToUpdate.studentName : stuName,
+          classId: byTargetId ? studentToUpdate.classId : targetClassId,
+          parentUid: params.targetUser.uid,
+          parentName: cleanParentName,
+          relationship: cleanRel,
           teacherUids,
           updatedAt: serverTimestamp(),
         });
+        await syncStudentParentUidOnRecords(studentToUpdate.id, params.targetUser.uid, cleanParentName);
       } else {
         const studentId = sanitizeId(`stu_${params.targetUser.uid.slice(0, 16)}_${Date.now().toString(36)}`);
         linkedStudentIdForInvite = studentId;
@@ -441,8 +591,8 @@ export async function adminVerifyOrUpdateUser(params: {
           studentNumber: '',
           classId: targetClassId,
           parentUid: params.targetUser.uid,
-          parentName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
-          relationship: clampStr(params.newRelationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX),
+          parentName: cleanParentName,
+          relationship: cleanRel,
           teacherUids,
           active: true,
           createdAt: serverTimestamp(),
@@ -474,6 +624,7 @@ export async function adminVerifyOrUpdateUser(params: {
             status: params.newStatus,
             assignedClasses: cleanClasses,
             requestedClass: cleanClasses[0] || params.targetUser.requestedClass,
+            requestedStudentId: params.newRole === 'orangtua' ? chosenStudentId : '',
             requestedStudentName: clampStr(params.newStudentName, VALIDATION_LIMITS.NAME_MAX),
             relationship: clampStr(params.newRelationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
             nipOrId: clampStr(params.newNipOrId, VALIDATION_LIMITS.NIP_MAX),
@@ -486,6 +637,9 @@ export async function adminVerifyOrUpdateUser(params: {
     }
 
     await syncClassTeacherAssignments(updatedUsersList);
+    for (const cid of affectedClasses) {
+      await syncClassRosterFromStudents(cid);
+    }
 
     await logActivity({
       actorUid: params.adminUid,
@@ -510,6 +664,7 @@ export async function adminCreateUser(params: {
   role: 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin';
   status: VerificationStatus;
   assignedClasses: string[];
+  existingStudentId?: string;
   studentName: string;
   relationship: string;
   nipOrId: string;
@@ -542,8 +697,14 @@ export async function adminCreateUser(params: {
       : [];
   const effectiveRole: UserRole = params.status === 'verified' ? params.role : 'pending';
   const targetClassId = cleanClasses[0] || '1A';
+  const existingStu = params.existingStudentId
+    ? params.existingStudents.find((s) => s.id === params.existingStudentId)
+    : undefined;
   const cleanStudentName =
-    params.role === 'orangtua' ? clampStr(params.studentName, VALIDATION_LIMITS.NAME_MAX) : '';
+    params.role === 'orangtua'
+      ? clampStr(existingStu ? existingStu.studentName : params.studentName, VALIDATION_LIMITS.NAME_MAX)
+      : '';
+  const cleanStudentId = params.role === 'orangtua' && existingStu ? existingStu.id : '';
   const cleanRelationship =
     params.role === 'orangtua'
       ? clampStr(params.relationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX)
@@ -567,6 +728,7 @@ export async function adminCreateUser(params: {
       status: params.status,
       assignedClasses: cleanClasses,
       requestedClass: params.role === 'admin' || params.role === 'kepala_sekolah' ? '' : targetClassId,
+      requestedStudentId: cleanStudentId,
       requestedStudentName: cleanStudentName,
       relationship: cleanRelationship,
       nipOrId: cleanNip,
@@ -597,27 +759,51 @@ export async function adminCreateUser(params: {
         .filter((u) => u.role === 'guru' && u.status === 'verified' && u.assignedClasses.includes(targetClassId))
         .map((u) => u.uid)
         .slice(0, 10);
-      const studentId = sanitizeId(`stu_${preUserId.slice(0, 16)}_${Date.now().toString(36)}`);
-      const stuName = cleanStudentName || `Siswa (${cleanName})`;
 
-      await setDoc(doc(db, 'students', studentId), {
-        id: studentId,
-        studentName: stuName,
-        studentNumber: '',
-        classId: targetClassId,
-        parentUid: preUserId,
-        parentName: cleanName,
-        relationship: cleanRelationship || 'Orang Tua/Wali',
-        teacherUids,
-        active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const unlinkedMatch =
+        existingStu ||
+        params.existingStudents.find(
+          (s) =>
+            s.classId === targetClassId &&
+            !s.parentUid &&
+            cleanStudentName &&
+            s.studentName.trim().toLowerCase() === cleanStudentName.toLowerCase()
+        );
 
-      linkedStudentId = studentId;
-      linkedStudentIds = [studentId];
+      if (unlinkedMatch) {
+        await updateDoc(doc(db, 'students', unlinkedMatch.id), {
+          parentUid: preUserId,
+          parentName: cleanName,
+          relationship: cleanRelationship || 'Orang Tua/Wali',
+          teacherUids,
+          updatedAt: serverTimestamp(),
+        });
+        await syncStudentParentUidOnRecords(unlinkedMatch.id, preUserId, cleanName);
+        linkedStudentId = unlinkedMatch.id;
+        linkedStudentIds = [unlinkedMatch.id];
+      } else {
+        const studentId = sanitizeId(`stu_${preUserId.slice(0, 16)}_${Date.now().toString(36)}`);
+        const stuName = cleanStudentName || `Siswa (${cleanName})`;
 
-      // Keep unclaimed guru invites for this class up to date with the new studentId
+        await setDoc(doc(db, 'students', studentId), {
+          id: studentId,
+          studentName: stuName,
+          studentNumber: '',
+          classId: targetClassId,
+          parentUid: preUserId,
+          parentName: cleanName,
+          relationship: cleanRelationship || 'Orang Tua/Wali',
+          teacherUids,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        linkedStudentId = studentId;
+        linkedStudentIds = [studentId];
+      }
+
+      // Keep unclaimed guru invites for this class up to date with the studentId
       const preTeachers = updatedUsersList.filter(
         (u) => u.uid.startsWith('pre_') && u.role === 'guru' && u.status === 'verified' && u.assignedClasses.includes(targetClassId)
       );
@@ -626,14 +812,16 @@ export async function adminCreateUser(params: {
         const gInviteSnap = await getDoc(gInviteRef);
         if (gInviteSnap.exists()) {
           const gData = gInviteSnap.data() as EmailInvite;
-          if (!gData.claimedUid && !gData.linkedStudentIds.includes(studentId) && gData.linkedStudentIds.length < 100) {
+          if (!gData.claimedUid && !gData.linkedStudentIds.includes(linkedStudentId) && gData.linkedStudentIds.length < 100) {
             await updateDoc(gInviteRef, {
-              linkedStudentIds: [...gData.linkedStudentIds, studentId],
+              linkedStudentIds: [...gData.linkedStudentIds, linkedStudentId],
               updatedAt: serverTimestamp(),
             });
           }
         }
       }
+
+      await syncClassRosterFromStudents(targetClassId);
     } else if (effectiveRole === 'guru' && params.status === 'verified') {
       linkedStudentIds = params.existingStudents
         .filter((s) => cleanClasses.includes(s.classId))
@@ -651,6 +839,7 @@ export async function adminCreateUser(params: {
       status: params.status,
       assignedClasses: cleanClasses,
       requestedClass: params.role === 'admin' || params.role === 'kepala_sekolah' ? '' : targetClassId,
+      requestedStudentId: cleanStudentId,
       requestedStudentName: cleanStudentName,
       relationship: cleanRelationship,
       nipOrId: cleanNip,
@@ -821,6 +1010,7 @@ export async function adminSaveStudent(params: {
   studentName: string;
   studentNumber: string;
   classId: string;
+  previousClassId?: string;
   parentUid: string;
   parentName: string;
   relationship: string;
@@ -836,6 +1026,10 @@ export async function adminSaveStudent(params: {
       .slice(0, 10);
 
     const existingSnap = await getDoc(doc(db, 'students', id));
+    const prevClassId = existingSnap.exists()
+      ? ((existingSnap.data() as Student).classId || params.previousClassId)
+      : params.previousClassId;
+
     if (existingSnap.exists()) {
       await updateDoc(doc(db, 'students', id), {
         studentName: clampStr(params.studentName, VALIDATION_LIMITS.NAME_MAX),
@@ -882,6 +1076,11 @@ export async function adminSaveStudent(params: {
       }
     }
 
+    await syncClassRosterFromStudents(params.classId);
+    if (prevClassId && prevClassId !== params.classId) {
+      await syncClassRosterFromStudents(prevClassId);
+    }
+
     await logActivity({
       actorUid: params.adminUid,
       actorName: params.adminName,
@@ -897,6 +1096,200 @@ export async function adminSaveStudent(params: {
   }
 }
 
+export interface BulkImportStudentRow {
+  studentName: string;
+  studentNumber: string;
+  classId: string;
+  parentName: string;
+  relationship: string;
+}
+
+export async function adminBulkImportStudents(params: {
+  adminUid: string;
+  adminName: string;
+  rows: BulkImportStudentRow[];
+  updateExisting: boolean;
+  allUsers: UserProfile[];
+  existingStudents: Student[];
+}): Promise<{ createdCount: number; updatedCount: number; skippedCount: number }> {
+  try {
+    const teacherUidsByClass: Record<string, string[]> = {};
+    for (const u of params.allUsers) {
+      if (u.role === 'guru' && u.status === 'verified') {
+        for (const cid of u.assignedClasses) {
+          if (!teacherUidsByClass[cid]) teacherUidsByClass[cid] = [];
+          if (teacherUidsByClass[cid].length < 10 && !teacherUidsByClass[cid].includes(u.uid)) {
+            teacherUidsByClass[cid].push(u.uid);
+          }
+        }
+      }
+    }
+
+    const workingStudents = [...params.existingStudents];
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    const affectedClasses = new Set<string>();
+    const newStudentIdsByClass: Record<string, string[]> = {};
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+
+    for (let idx = 0; idx < params.rows.length; idx++) {
+      const row = params.rows[idx];
+      const cleanName = clampStr(row.studentName, VALIDATION_LIMITS.NAME_MAX);
+      const cleanClass = normalizeClassId(row.classId);
+      const cleanNum = clampStr(row.studentNumber, VALIDATION_LIMITS.STUDENT_NUM_MAX);
+      const cleanParentName = clampStr(row.parentName, VALIDATION_LIMITS.NAME_MAX);
+      const cleanRel = clampStr(row.relationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX);
+
+      if (cleanName.length < 2 || !cleanClass) {
+        skippedCount++;
+        continue;
+      }
+
+      const teacherUids = teacherUidsByClass[cleanClass] || [];
+      const existingIdx = workingStudents.findIndex(
+        (s) =>
+          s.classId === cleanClass &&
+          (s.studentName.trim().toLowerCase() === cleanName.toLowerCase() ||
+            (cleanNum && s.studentNumber && s.studentNumber.trim().toLowerCase() === cleanNum.toLowerCase()))
+      );
+
+      if (existingIdx >= 0) {
+        const existingStu = workingStudents[existingIdx];
+        if (!params.updateExisting) {
+          skippedCount++;
+          continue;
+        }
+        const nextParentName = cleanParentName || existingStu.parentName || 'Belum Terhubung';
+        const nextRel = row.relationship ? cleanRel : existingStu.relationship || 'Orang Tua/Wali';
+        const nextNum = cleanNum || existingStu.studentNumber || '';
+
+        ops.push((batch) => {
+          batch.update(doc(db, 'students', existingStu.id), {
+            studentName: cleanName,
+            studentNumber: nextNum,
+            classId: cleanClass,
+            parentName: nextParentName,
+            relationship: nextRel,
+            teacherUids,
+            active: true,
+            updatedAt: serverTimestamp(),
+          });
+        });
+
+        workingStudents[existingIdx] = {
+          ...existingStu,
+          studentName: cleanName,
+          studentNumber: nextNum,
+          parentName: nextParentName,
+          relationship: nextRel,
+          teacherUids,
+          active: true,
+        };
+        affectedClasses.add(cleanClass);
+        updatedCount++;
+      } else {
+        const newId = sanitizeId(
+          `stu_${cleanClass}_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 5)}`
+        );
+        const finalParentName = cleanParentName || 'Belum Terhubung';
+
+        ops.push((batch) => {
+          batch.set(doc(db, 'students', newId), {
+            id: newId,
+            studentName: cleanName,
+            studentNumber: cleanNum,
+            classId: cleanClass,
+            parentUid: '',
+            parentName: finalParentName,
+            relationship: cleanRel,
+            teacherUids,
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        });
+
+        workingStudents.push({
+          id: newId,
+          studentName: cleanName,
+          studentNumber: cleanNum,
+          classId: cleanClass,
+          parentUid: '',
+          parentName: finalParentName,
+          relationship: cleanRel,
+          teacherUids,
+          active: true,
+          createdAt: null,
+          updatedAt: null,
+        });
+
+        affectedClasses.add(cleanClass);
+        if (!newStudentIdsByClass[cleanClass]) newStudentIdsByClass[cleanClass] = [];
+        newStudentIdsByClass[cleanClass].push(newId);
+        createdCount++;
+      }
+    }
+
+    // Build updated class_rosters for every affected class in the same batched pipeline
+    for (const cid of affectedClasses) {
+      const cleanCid = sanitizeId(cid);
+      const entries = buildRosterEntriesForClass(workingStudents, cid);
+      ops.push((batch) => {
+        batch.set(doc(db, 'class_rosters', cleanCid), {
+          classId: cleanCid,
+          students: entries,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+
+    if (ops.length > 0) {
+      await commitBatchOps(ops);
+    }
+
+    // Keep unclaimed guru email invites synced with newly imported student IDs
+    const preTeachers = params.allUsers.filter(
+      (u) => u.uid.startsWith('pre_') && u.role === 'guru' && u.status === 'verified'
+    );
+    for (const preGuru of preTeachers) {
+      const additions = preGuru.assignedClasses.flatMap((cid) => newStudentIdsByClass[cid] || []);
+      if (additions.length === 0) continue;
+      const gInviteRef = doc(db, 'email_invites', emailToInviteKey(preGuru.email));
+      const gInviteSnap = await getDoc(gInviteRef);
+      if (gInviteSnap.exists()) {
+        const gData = gInviteSnap.data() as EmailInvite;
+        if (!gData.claimedUid) {
+          const merged = Array.from(new Set([...gData.linkedStudentIds, ...additions])).slice(0, 100);
+          await updateDoc(gInviteRef, {
+            linkedStudentIds: merged,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    if (createdCount > 0 || updatedCount > 0) {
+      await logActivity({
+        actorUid: params.adminUid,
+        actorName: params.adminName,
+        actorRole: 'admin',
+        actorClass: Array.from(affectedClasses).slice(0, 4).join(', '),
+        actionType: 'STUDENTS_EXCEL_IMPORTED',
+        targetType: 'student',
+        targetId: 'bulk_excel',
+        summary: `Admin mengimpor daftar siswa via Excel: ${createdCount} ditambahkan, ${updatedCount} diperbarui, ${skippedCount} dilewati (Kelas: ${Array.from(affectedClasses).join(', ')}).`,
+      });
+    }
+
+    return { createdCount, updatedCount, skippedCount };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'students');
+    return { createdCount: 0, updatedCount: 0, skippedCount: params.rows.length };
+  }
+}
+
 export async function adminDeleteStudent(params: {
   adminUid: string;
   adminName: string;
@@ -905,6 +1298,7 @@ export async function adminDeleteStudent(params: {
   const path = `students/${params.student.id}`;
   try {
     await deleteDoc(doc(db, 'students', params.student.id));
+    await syncClassRosterFromStudents(params.student.classId);
     await logActivity({
       actorUid: params.adminUid,
       actorName: params.adminName,
@@ -1307,5 +1701,27 @@ export function subscribeActivityLogs(cb: (logs: ActivityLog[]) => void) {
     q,
     (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as ActivityLog), id: d.id }))),
     (err) => handleFirestoreError(err, OperationType.LIST, 'activity_logs')
+  );
+}
+
+export function subscribeClassRoster(
+  classId: string,
+  cb: (roster: ClassRoster | null) => void,
+  onError?: (err: unknown) => void
+) {
+  const cleanClassId = sanitizeId(classId);
+  const path = `class_rosters/${cleanClassId}`;
+  return onSnapshot(
+    doc(db, 'class_rosters', cleanClassId),
+    (snap) => {
+      cb(snap.exists() ? (snap.data() as ClassRoster) : null);
+    },
+    (err) => {
+      if (onError) {
+        onError(err);
+      } else {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    }
   );
 }

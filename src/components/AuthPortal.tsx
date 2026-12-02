@@ -15,8 +15,8 @@ import {
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CLASSES,
 } from '../constants/rubricDefaults';
-import { registerUserProfile } from '../services/firestoreService';
-import { ClassRoom, UserProfile } from '../types';
+import { registerUserProfile, subscribeClassRoster } from '../services/firestoreService';
+import { ClassRoom, ClassRoster, UserProfile } from '../types';
 
 interface AuthPortalProps {
   firebaseUser: FirebaseUser | null;
@@ -53,7 +53,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const [requestedRole, setRequestedRole] = useState<'orangtua' | 'guru'>('orangtua');
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
   const [requestedClass, setRequestedClass] = useState('1A');
+  const [requestedStudentId, setRequestedStudentId] = useState('');
   const [requestedStudentName, setRequestedStudentName] = useState('');
+  const [manualStudentMode, setManualStudentMode] = useState(false);
+  const [classRoster, setClassRoster] = useState<ClassRoster | null>(null);
+  const [rosterLoading, setRosterLoading] = useState(false);
   const [relationship, setRelationship] = useState('Orang Tua/Wali');
   const [nipOrId, setNipOrId] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -66,7 +70,64 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     }
   }, [firebaseUser, fullName]);
 
+  useEffect(() => {
+    if (userProfile && userProfile.status === 'rejected') {
+      setRequestedRole(userProfile.requestedRole === 'guru' ? 'guru' : 'orangtua');
+      if (userProfile.requestedClass) setRequestedClass(userProfile.requestedClass);
+      if (userProfile.requestedStudentId) setRequestedStudentId(userProfile.requestedStudentId);
+      if (userProfile.requestedStudentName) setRequestedStudentName(userProfile.requestedStudentName);
+      if (userProfile.relationship) setRelationship(userProfile.relationship);
+    }
+  }, [userProfile]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || requestedRole !== 'orangtua' || !requestedClass) {
+      setClassRoster(null);
+      setRosterLoading(false);
+      return;
+    }
+    setRosterLoading(true);
+    const unsub = subscribeClassRoster(
+      requestedClass,
+      (roster) => {
+        setClassRoster(roster);
+        setRosterLoading(false);
+      },
+      () => {
+        setClassRoster(null);
+        setRosterLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [firebaseUser, requestedRole, requestedClass]);
+
   const classOptions = classes.length > 0 ? classes : DEFAULT_CLASSES;
+  const rosterStudents = classRoster?.students || [];
+  const hasRosterEntries = rosterStudents.length > 0;
+
+  const handleClassChange = (newClassId: string) => {
+    setRequestedClass(newClassId);
+    setRequestedStudentId('');
+    setRequestedStudentName('');
+    setManualStudentMode(false);
+  };
+
+  const handleStudentDropdownChange = (val: string) => {
+    if (val === '__manual__') {
+      setManualStudentMode(true);
+      setRequestedStudentId('');
+      setRequestedStudentName('');
+    } else if (val === '') {
+      setManualStudentMode(false);
+      setRequestedStudentId('');
+      setRequestedStudentName('');
+    } else {
+      setManualStudentMode(false);
+      setRequestedStudentId(val);
+      const found = rosterStudents.find((s) => s.id === val);
+      setRequestedStudentName(found ? found.studentName : '');
+    }
+  };
 
   const handleCompleteRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,9 +138,15 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
       setFormError('Nama lengkap minimal 2 karakter.');
       return;
     }
-    if (requestedRole === 'orangtua' && requestedStudentName.trim().length < 2) {
-      setFormError('Nama lengkap siswa wajib diisi untuk pendaftaran Orang Tua/Wali.');
-      return;
+    if (requestedRole === 'orangtua') {
+      if (hasRosterEntries && !manualStudentMode && !requestedStudentId) {
+        setFormError('Pilih nama murid dari daftar kelas atau pilih opsi ketik manual.');
+        return;
+      }
+      if (requestedStudentName.trim().length < 2) {
+        setFormError('Nama lengkap siswa wajib dipilih atau diisi untuk pendaftaran Orang Tua/Wali.');
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -104,6 +171,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         fullName: cleanName,
         requestedRole,
         requestedClass,
+        requestedStudentId: requestedRole === 'orangtua' && !manualStudentMode ? requestedStudentId : '',
         requestedStudentName: requestedRole === 'orangtua' ? requestedStudentName.trim() : '',
         relationship: requestedRole === 'orangtua' ? relationship : 'Guru Kelas',
         nipOrId: nipOrId.trim(),
@@ -335,7 +403,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     <label className="block text-xs font-medium text-slate-700 mb-1">Kelas</label>
                     <select
                       value={requestedClass}
-                      onChange={(e) => setRequestedClass(e.target.value)}
+                      onChange={(e) => handleClassChange(e.target.value)}
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                     >
                       {classOptions.map((c) => (
@@ -358,18 +426,54 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   />
                 </div>
                 {requestedRole === 'orangtua' && (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Nama Lengkap Siswa
-                    </label>
-                    <input
-                      type="text"
-                      value={requestedStudentName}
-                      onChange={(e) => setRequestedStudentName(e.target.value)}
-                      placeholder="Nama putra/putri Anda"
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                      required
-                    />
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        Pilih Nama Murid (Kelas {requestedClass})
+                      </label>
+                      {rosterLoading ? (
+                        <div className="px-3 py-2 text-xs text-slate-500 border border-slate-200 rounded-lg bg-slate-50">
+                          Memuat daftar murid Kelas {requestedClass}...
+                        </div>
+                      ) : hasRosterEntries ? (
+                        <select
+                          value={manualStudentMode ? '__manual__' : requestedStudentId}
+                          onChange={(e) => handleStudentDropdownChange(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                          required={!manualStudentMode}
+                        >
+                          <option value="">-- Pilih Nama Murid --</option>
+                          {rosterStudents.map((stu) => {
+                            const isTaken = stu.linked && userProfile?.requestedStudentId !== stu.id;
+                            return (
+                              <option key={stu.id} value={stu.id} disabled={isTaken}>
+                                {stu.studentName}
+                                {stu.studentNumber ? ` (#${stu.studentNumber})` : ''}
+                                {isTaken ? ' (Sudah terhubung akun)' : ''}
+                              </option>
+                            );
+                          })}
+                          <option value="__manual__">
+                            -- Nama murid belum ada di daftar (ketik manual) --
+                          </option>
+                        </select>
+                      ) : null}
+                    </div>
+                    {(!hasRosterEntries || manualStudentMode) && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nama Lengkap Siswa
+                        </label>
+                        <input
+                          type="text"
+                          value={requestedStudentName}
+                          onChange={(e) => setRequestedStudentName(e.target.value)}
+                          placeholder="Nama putra/putri Anda"
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                          required
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
                 {formError && <p className="text-xs text-red-700">{formError}</p>}
@@ -632,17 +736,43 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     </button>
                   </p>
                 </div>
-              ) : (
-                <form onSubmit={handleCompleteRegistration} className="space-y-4">
-                  {!firebaseUser && (
-                    <div>
-                      <h2 className="text-lg font-bold text-slate-900">Registrasi Pengguna Baru</h2>
-                      <p className="text-xs text-slate-600 mt-1">
-                        Setiap pendaftaran diverifikasi secara sistematis oleh Admin sebelum data kelas dibuka.
-                      </p>
+              ) : !firebaseUser ? (
+                <div className="space-y-5">
+                  <div>
+                    <p className="text-xs font-semibold text-[#1B365D]">Langkah 1 dari 2</p>
+                    <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+                      Registrasi Pengguna Baru
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                      Hubungkan akun Google Anda terlebih dahulu untuk memilih peran, kelas, dan nama murid dari daftar resmi sekolah sebelum diverifikasi Admin.
+                    </p>
+                  </div>
+
+                  {authError && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                      {authError}
                     </div>
                   )}
 
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-2 text-xs text-slate-600">
+                    <p className="font-semibold text-slate-800">Alur Pendaftaran Orang Tua & Guru:</p>
+                    <p>1. Hubungkan akun Google Anda (email terverifikasi otomatis).</p>
+                    <p>2. Pilih peran (Orang Tua / Guru), kelas, dan pilih nama murid dari daftar kelas.</p>
+                    <p>3. Tunggu konfirmasi Admin untuk membuka dasbor kelas.</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onGoogleLogin}
+                    disabled={authLoading}
+                    className="w-full py-3 px-4 bg-[#1B365D] text-white text-sm font-semibold rounded-lg hover:bg-[#142847] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{authLoading ? 'Menghubungkan...' : 'Hubungkan Akun Google'}</span>
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleCompleteRegistration} className="space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                       Daftar Sebagai
@@ -694,7 +824,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                       </label>
                       <select
                         value={requestedClass}
-                        onChange={(e) => setRequestedClass(e.target.value)}
+                        onChange={(e) => handleClassChange(e.target.value)}
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
                       >
                         {classOptions.map((c) => (
@@ -738,18 +868,59 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   </div>
 
                   {requestedRole === 'orangtua' && (
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Nama Lengkap Siswa (Putra / Putri)
-                      </label>
-                      <input
-                        type="text"
-                        value={requestedStudentName}
-                        onChange={(e) => setRequestedStudentName(e.target.value)}
-                        placeholder="Contoh: Yohanes Pratama"
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
-                        required
-                      />
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Nama Murid (Kelas {requestedClass})
+                        </label>
+                        {rosterLoading ? (
+                          <div className="px-3 py-2 text-xs text-slate-500 border border-slate-200 rounded-lg bg-slate-50">
+                            Memuat daftar murid Kelas {requestedClass}...
+                          </div>
+                        ) : hasRosterEntries ? (
+                          <select
+                            value={manualStudentMode ? '__manual__' : requestedStudentId}
+                            onChange={(e) => handleStudentDropdownChange(e.target.value)}
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
+                            required={!manualStudentMode}
+                          >
+                            <option value="">-- Pilih Nama Murid --</option>
+                            {rosterStudents.map((stu) => {
+                              const isTaken = stu.linked;
+                              return (
+                                <option key={stu.id} value={stu.id} disabled={isTaken}>
+                                  {stu.studentName}
+                                  {stu.studentNumber ? ` (#${stu.studentNumber})` : ''}
+                                  {isTaken ? ' (Sudah terhubung akun)' : ''}
+                                </option>
+                              );
+                            })}
+                            <option value="__manual__">
+                              -- Nama murid belum ada di daftar (ketik manual) --
+                            </option>
+                          </select>
+                        ) : (
+                          <p className="text-[11px] text-slate-500 mb-1.5">
+                            Daftar murid Kelas {requestedClass} belum diunggah oleh Admin. Silakan ketik nama putra/putri Anda di bawah ini.
+                          </p>
+                        )}
+                      </div>
+
+                      {(!hasRosterEntries || manualStudentMode) && (
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            Nama Lengkap Siswa (Putra / Putri)
+                          </label>
+                          <input
+                            type="text"
+                            value={requestedStudentName}
+                            onChange={(e) => setRequestedStudentName(e.target.value)}
+                            placeholder="Contoh: Yohanes Pratama"
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
+                            required
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -766,11 +937,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   >
                     <UserPlus className="w-4 h-4" />
                     <span>
-                      {submitting
-                        ? 'Menyimpan Pendaftaran...'
-                        : firebaseUser
-                        ? 'Kirim Pengajuan Verifikasi'
-                        : 'Hubungkan Google & Ajukan Verifikasi'}
+                      {submitting ? 'Menyimpan Pendaftaran...' : 'Kirim Pengajuan Verifikasi'}
                     </span>
                   </button>
                 </form>
