@@ -25,10 +25,13 @@ import {
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
   getIsoWeekNumber,
+  normalizeCheckValue,
 } from '../constants/rubricDefaults';
 import {
   ActivityLog,
   ActivitySeverity,
+  ChecklistStatus,
+  CheckValue,
   ClassRoom,
   DailyAssessment,
   EmailInvite,
@@ -918,11 +921,11 @@ export async function adminDeleteStudent(params: {
   }
 }
 
-function sanitizeBooleanMap(input?: Record<string, boolean>): Record<string, boolean> {
-  const out: Record<string, boolean> = {};
+function sanitizeCheckMap(input?: Record<string, CheckValue>): Record<string, ChecklistStatus> {
+  const out: Record<string, ChecklistStatus> = {};
   if (!input) return out;
   for (const [k, v] of Object.entries(input).slice(0, 30)) {
-    out[k] = Boolean(v);
+    out[k] = normalizeCheckValue(v);
   }
   return out;
 }
@@ -943,9 +946,9 @@ export async function saveDailyAssessment(params: {
   student: Student;
   date: string;
   existing?: DailyAssessment;
-  parentChecks?: Record<string, boolean>;
+  parentChecks?: Record<string, CheckValue>;
   parentNotes?: Record<string, string>;
-  teacherChecks?: Record<string, boolean>;
+  teacherChecks?: Record<string, CheckValue>;
   teacherNotes?: Record<string, string>;
   integrityFlag?: boolean;
   adminNote?: string;
@@ -957,8 +960,8 @@ export async function saveDailyAssessment(params: {
     const ref = doc(db, 'daily_assessments', docId);
     const snap = await getDoc(ref);
 
-    const sanitizedParentChecks = sanitizeBooleanMap(params.parentChecks);
-    const sanitizedTeacherChecks = sanitizeBooleanMap(params.teacherChecks);
+    const sanitizedParentChecks = sanitizeCheckMap(params.parentChecks);
+    const sanitizedTeacherChecks = sanitizeCheckMap(params.teacherChecks);
     const sanitizedParentNotes = sanitizeNoteMap(params.parentNotes);
     const sanitizedTeacherNotes = sanitizeNoteMap(params.teacherNotes);
 
@@ -1004,9 +1007,9 @@ export async function saveDailyAssessment(params: {
       });
     } else {
       await updateDoc(ref, {
-        parentChecks: params.parentChecks ? sanitizedParentChecks : sanitizeBooleanMap(snap.data().parentChecks),
+        parentChecks: params.parentChecks ? sanitizedParentChecks : sanitizeCheckMap(snap.data().parentChecks),
         parentNotes: params.parentNotes ? sanitizedParentNotes : sanitizeNoteMap(snap.data().parentNotes),
-        teacherChecks: params.teacherChecks ? sanitizedTeacherChecks : sanitizeBooleanMap(snap.data().teacherChecks),
+        teacherChecks: params.teacherChecks ? sanitizedTeacherChecks : sanitizeCheckMap(snap.data().teacherChecks),
         teacherNotes: params.teacherNotes ? sanitizedTeacherNotes : sanitizeNoteMap(snap.data().teacherNotes),
         integrityFlag: params.integrityFlag ?? snap.data().integrityFlag ?? false,
         adminNote:

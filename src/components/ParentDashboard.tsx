@@ -154,8 +154,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     )}
                   </div>
                   <div className="mt-2 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>Rumah: {pSum.checkedCount}/{pSum.total}</span>
-                    <span>Sekolah: {tSum.checkedCount}/{tSum.total}</span>
+                    <span>Rumah: {pSum.score}/{pSum.maxScore} ({pSum.percentage}%)</span>
+                    <span>Sekolah: {tSum.score}/{tSum.maxScore} ({tSum.percentage}%)</span>
                   </div>
                 </button>
               );

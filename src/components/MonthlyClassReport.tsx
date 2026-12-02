@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { FileText, Printer, X } from 'lucide-react';
-import { computeChecklistSummary } from '../constants/rubricDefaults';
+import { computePeriodChecklistSummary } from '../constants/rubricDefaults';
 import { DailyAssessment, RubricConfig, Student, UserProfile } from '../types';
 
 interface MonthlyClassReportProps {
@@ -38,22 +38,17 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
         (a) => a.studentId === student.id && a.date.startsWith(yearMonth)
       );
 
-      // Aggregate checks across all recorded days in the month
-      const aggregatedChecks: Record<string, boolean> = {};
-      for (const a of studentAssessments) {
-        if (a.teacherChecks) {
-          for (const [indId, val] of Object.entries(a.teacherChecks)) {
-            if (val) aggregatedChecks[indId] = true;
-          }
-        }
-      }
+      const summary = computePeriodChecklistSummary(
+        rubric.indicators,
+        studentAssessments,
+        'teacher',
+        rubric.categories
+      );
 
-      const summary = computeChecklistSummary(rubric.indicators, aggregatedChecks, rubric.categories);
       return {
         student,
-        daysCount: studentAssessments.length,
+        daysCount: summary.assessedDays,
         summary,
-        aggregatedChecks,
       };
     });
   }, [classStudents, assessments, yearMonth, rubric]);
@@ -168,20 +163,21 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#1B365D] text-white font-semibold">
-                    <th className="py-2.5 px-3 w-12 text-center border border-[#1B365D]">No.</th>
+                    <th className="py-2.5 px-3 w-10 text-center border border-[#1B365D]">No.</th>
                     <th className="py-2.5 px-3 border border-[#1B365D]">Nama Siswa</th>
-                    <th className="py-2.5 px-3 w-28 text-center border border-[#1B365D]">Hari Tercatat</th>
-                    <th className="py-2.5 px-3 w-24 text-center border border-[#1B365D]">Kasih</th>
-                    <th className="py-2.5 px-3 w-24 text-center border border-[#1B365D]">Integritas</th>
-                    <th className="py-2.5 px-3 w-28 text-center border border-[#1B365D]">Pelayanan</th>
-                    <th className="py-2.5 px-3 w-24 text-center border border-[#1B365D]">Total (%)</th>
+                    <th className="py-2.5 px-3 w-24 text-center border border-[#1B365D]">Hari Dinilai</th>
+                    <th className="py-2.5 px-3 w-20 text-center border border-[#1B365D]">Kasih</th>
+                    <th className="py-2.5 px-3 w-20 text-center border border-[#1B365D]">Integritas</th>
+                    <th className="py-2.5 px-3 w-24 text-center border border-[#1B365D]">Pelayanan</th>
+                    <th className="py-2.5 px-3 w-24 text-center border border-[#1B365D]">Skor Bobot</th>
+                    <th className="py-2.5 px-3 w-20 text-center border border-[#1B365D]">Total (%)</th>
                     <th className="py-2.5 px-3 w-36 text-center border border-[#1B365D]">Kategori</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-800">
                   {monthlyData.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-6 text-center text-slate-500 border border-slate-200">
+                      <td colSpan={9} className="py-6 text-center text-slate-500 border border-slate-200">
                         Belum ada data siswa di Kelas {classId}.
                       </td>
                     </tr>
@@ -209,11 +205,14 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
                           <td className="py-2 px-3 text-center font-mono border border-slate-200 tabular-nums">
                             {pelItem ? `${pelItem.pct}%` : '0%'}
                           </td>
+                          <td className="py-2 px-3 text-center font-mono border border-slate-200 tabular-nums">
+                            {item.summary.score}/{item.summary.maxScore}
+                          </td>
                           <td className="py-2 px-3 text-center font-mono font-bold text-[#1B365D] border border-slate-200 tabular-nums">
                             {item.summary.percentage}%
                           </td>
                           <td className="py-2 px-3 text-center font-medium border border-slate-200">
-                            {item.summary.category.label}
+                            {item.daysCount > 0 ? item.summary.category.label : 'Belum ada data'}
                           </td>
                         </tr>
                       );
@@ -225,8 +224,11 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
 
             {/* Explanatory Notes & Signatures */}
             <div className="pt-6 space-y-8 text-xs">
-              <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                <p className="font-semibold text-slate-900">Keterangan Kategori Perkembangan:</p>
+              <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
+                <p className="font-semibold text-slate-900">Keterangan Pembobotan & Kategori Perkembangan:</p>
+                <p className="text-slate-600">
+                  Pembobotan Indikator: Dilakukan = 3 · Sering = 2 · Kadang-kadang = 1 · Belum dilakukan = 0. Persentase = (Total Skor Bobot ÷ Skor Maksimal) × 100%.
+                </p>
                 <p className="text-slate-600">
                   86–100%: Sangat berkembang · 71–85%: Berkembang sesuai harapan · 56–70%: Mulai berkembang · 0–55%: Perlu pendampingan dan pembiasaan. Hasil laporan ini digunakan sebagai bahan refleksi dan pendampingan karakter siswa.
                 </p>

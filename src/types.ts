@@ -113,6 +113,9 @@ export interface RubricConfig {
   updatedAt: Timestamp | null;
 }
 
+export type ChecklistStatus = 'dilakukan' | 'sering' | 'kadang_kadang' | 'belum_dilakukan';
+export type CheckValue = ChecklistStatus | boolean | number;
+
 export interface DailyAssessment {
   id?: string;
   studentId: string;
@@ -123,9 +126,9 @@ export interface DailyAssessment {
   teacherUids: string[];
   date: string;
   weekNumber: number;
-  parentChecks: Record<string, boolean>;
+  parentChecks: Record<string, CheckValue>;
   parentNotes: Record<string, string>;
-  teacherChecks: Record<string, boolean>;
+  teacherChecks: Record<string, CheckValue>;
   teacherNotes: Record<string, string>;
   integrityFlag: boolean;
   adminNote: string;

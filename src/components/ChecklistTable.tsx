@@ -9,12 +9,18 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import {
+  CHECKLIST_OPTIONS,
   computeChecklistSummary,
+  computePeriodChecklistSummary,
   formatIndonesianDate,
+  getCheckOptionMeta,
   getIsoWeekNumber,
+  normalizeCheckValue,
 } from '../constants/rubricDefaults';
 import { saveDailyAssessment, saveWeeklyReflection } from '../services/firestoreService';
 import {
+  ChecklistStatus,
+  CheckValue,
   DailyAssessment,
   RubricConfig,
   Student,
@@ -46,9 +52,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 }) => {
   const weekNumber = getIsoWeekNumber(date);
 
-  const [parentChecks, setParentChecks] = useState<Record<string, boolean>>({});
+  const [parentChecks, setParentChecks] = useState<Record<string, CheckValue>>({});
   const [parentNotes, setParentNotes] = useState<Record<string, string>>({});
-  const [teacherChecks, setTeacherChecks] = useState<Record<string, boolean>>({});
+  const [teacherChecks, setTeacherChecks] = useState<Record<string, CheckValue>>({});
   const [teacherNotes, setTeacherNotes] = useState<Record<string, string>>({});
 
   const [goodBehavior, setGoodBehavior] = useState('');
@@ -95,21 +101,16 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const parentSummary = computeChecklistSummary(rubric.indicators, parentChecks, rubric.categories);
   const teacherSummary = computeChecklistSummary(rubric.indicators, teacherChecks, rubric.categories);
 
-  // Weekly cumulative checks (at least 1x checked during the week, matching PDF guideline!)
-  const weeklyParentChecks: Record<string, boolean> = {};
-  const weeklyTeacherChecks: Record<string, boolean> = {};
-  for (const ind of rubric.indicators) {
-    weeklyParentChecks[ind.id] = weekAssessments.some((a) => Boolean(a.parentChecks?.[ind.id]));
-    weeklyTeacherChecks[ind.id] = weekAssessments.some((a) => Boolean(a.teacherChecks?.[ind.id]));
-  }
-  const weeklyParentSummary = computeChecklistSummary(
+  const weeklyParentSummary = computePeriodChecklistSummary(
     rubric.indicators,
-    weeklyParentChecks,
+    weekAssessments,
+    'parent',
     rubric.categories
   );
-  const weeklyTeacherSummary = computeChecklistSummary(
+  const weeklyTeacherSummary = computePeriodChecklistSummary(
     rubric.indicators,
-    weeklyTeacherChecks,
+    weekAssessments,
+    'teacher',
     rubric.categories
   );
 
@@ -136,9 +137,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   };
 
   const persistChecklist = async (
-    nextParentChecks: Record<string, boolean>,
+    nextParentChecks: Record<string, CheckValue>,
     nextParentNotes: Record<string, string>,
-    nextTeacherChecks: Record<string, boolean>,
+    nextTeacherChecks: Record<string, CheckValue>,
     nextTeacherNotes: Record<string, string>,
     actionSummary: string,
     explicitSave = false
@@ -183,36 +184,36 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     }
   };
 
-  const handleToggleParentCheck = (indicatorId: string, desc: string) => {
+  const handleSelectParentCheck = (indicatorId: string, desc: string, nextVal: ChecklistStatus) => {
     if (!canEditParent) return;
-    const nextVal = !parentChecks[indicatorId];
+    const current = normalizeCheckValue(parentChecks[indicatorId]);
+    if (current === nextVal && parentChecks[indicatorId] !== undefined) return;
     const next = { ...parentChecks, [indicatorId]: nextVal };
+    const meta = getCheckOptionMeta(nextVal);
     setParentChecks(next);
     void persistChecklist(
       next,
       parentNotes,
       teacherChecks,
       teacherNotes,
-      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Orang Tua'}) ${
-        nextVal ? 'mencentang' : 'membatalkan centang'
-      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
+      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Orang Tua'}) memilih "${meta.label} (bobot ${meta.weight})" pada indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
       false
     );
   };
 
-  const handleToggleTeacherCheck = (indicatorId: string, desc: string) => {
+  const handleSelectTeacherCheck = (indicatorId: string, desc: string, nextVal: ChecklistStatus) => {
     if (!canEditTeacher) return;
-    const nextVal = !teacherChecks[indicatorId];
+    const current = normalizeCheckValue(teacherChecks[indicatorId]);
+    if (current === nextVal && teacherChecks[indicatorId] !== undefined) return;
     const next = { ...teacherChecks, [indicatorId]: nextVal };
+    const meta = getCheckOptionMeta(nextVal);
     setTeacherChecks(next);
     void persistChecklist(
       parentChecks,
       parentNotes,
       next,
       teacherNotes,
-      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Guru'}) ${
-        nextVal ? 'mencentang' : 'membatalkan centang'
-      } indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
+      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Guru'}) memilih "${meta.label} (bobot ${meta.weight})" pada indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
       false
     );
   };
@@ -393,21 +394,87 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           </div>
         )}
 
+        {/* Weighting Legend Strip */}
+        <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-slate-700">
+            Pilihan Centang & Pembobotan Angka:
+          </span>
+          <div className="flex flex-wrap items-center gap-3 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              Dilakukan = 3
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-teal-700 font-medium">
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              Sering = 2
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium">
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              Kadang-kadang = 1
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
+              Belum dilakukan = 0
+            </span>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#1B365D] text-white text-xs font-semibold">
                 <th className="py-3 px-4 w-12 text-center">No.</th>
-                <th className="py-3 px-4 w-36">Nilai Kebopkrian</th>
-                <th className="py-3 px-4 min-w-[260px]">Indikator Perilaku</th>
-                <th className="py-3 px-4 w-56">Orang Tua (Lingkungan Rumah)</th>
-                <th className="py-3 px-4 w-56">Guru (Lingkungan Sekolah)</th>
+                <th className="py-3 px-4 w-32">Nilai Kebopkrian</th>
+                <th className="py-3 px-4 min-w-[230px]">Indikator Perilaku</th>
+                <th className="py-3 px-4 min-w-[250px]">Orang Tua (Lingkungan Rumah)</th>
+                <th className="py-3 px-4 min-w-[250px]">Guru (Lingkungan Sekolah)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
               {rubric.indicators.map((ind, idx) => {
-                const pChecked = Boolean(parentChecks[ind.id]);
-                const tChecked = Boolean(teacherChecks[ind.id]);
+                const pStatus = normalizeCheckValue(parentChecks[ind.id]);
+                const pMeta = getCheckOptionMeta(pStatus);
+                const tStatus = normalizeCheckValue(teacherChecks[ind.id]);
+                const tMeta = getCheckOptionMeta(tStatus);
+
+                const getOptionButtonClass = (
+                  optValue: ChecklistStatus,
+                  isActive: boolean,
+                  side: 'parent' | 'teacher'
+                ) => {
+                  if (!isActive) {
+                    return 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50';
+                  }
+                  if (optValue === 'dilakukan') {
+                    return side === 'parent'
+                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      : 'bg-[#1B365D] border-[#1B365D] text-white';
+                  }
+                  if (optValue === 'sering') {
+                    return side === 'parent'
+                      ? 'bg-teal-600 border-teal-600 text-white'
+                      : 'bg-blue-700 border-blue-700 text-white';
+                  }
+                  if (optValue === 'kadang_kadang') {
+                    return 'bg-amber-500 border-amber-500 text-white';
+                  }
+                  return 'bg-slate-200 border-slate-400 text-slate-900';
+                };
+
+                const getReadOnlyStatusClass = (status: ChecklistStatus, side: 'parent' | 'teacher') => {
+                  if (status === 'dilakukan') {
+                    return side === 'parent'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-blue-50 border-blue-200 text-[#1B365D]';
+                  }
+                  if (status === 'sering') {
+                    return 'bg-teal-50 border-teal-200 text-teal-800';
+                  }
+                  if (status === 'kadang_kadang') {
+                    return 'bg-amber-50 border-amber-200 text-amber-800';
+                  }
+                  return 'bg-slate-100 border-slate-200 text-slate-500';
+                };
+
                 return (
                   <tr key={ind.id} className="hover:bg-slate-50/70 align-top">
                     <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-500 tabular-nums">
@@ -422,36 +489,71 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                         Sekolah: {ind.schoolContext}
                       </p>
                     </td>
+
                     {/* Orang Tua Column */}
                     <td className="py-3.5 px-4 space-y-2 bg-slate-50/30">
-                      <label
-                        className={`inline-flex items-center gap-2.5 select-none ${
-                          canEditParent ? 'cursor-pointer' : 'cursor-default'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={!canEditParent}
-                          onClick={() => handleToggleParentCheck(ind.id, ind.description)}
-                          aria-label={`Ceklis Orang Tua indikator ${idx + 1}`}
-                          className={`w-6 h-6 rounded border flex items-center justify-center transition-colors ${
-                            pChecked
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : canEditParent
-                              ? 'bg-white border-slate-400 hover:border-[#1B365D]'
-                              : 'bg-slate-100 border-slate-300'
-                          }`}
+                      {canEditParent ? (
+                        <>
+                          <div
+                            role="radiogroup"
+                            aria-label={`Penilaian Orang Tua indikator ${idx + 1}`}
+                            className="grid grid-cols-2 gap-1.5 no-print"
+                          >
+                            {CHECKLIST_OPTIONS.map((opt) => {
+                              const isActive = pStatus === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={isActive}
+                                  onClick={() =>
+                                    handleSelectParentCheck(ind.id, ind.description, opt.value)
+                                  }
+                                  className={`px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
+                                    opt.value,
+                                    isActive,
+                                    'parent'
+                                  )}`}
+                                >
+                                  <span className="inline-flex items-center gap-1 truncate">
+                                    {opt.weight > 0 && (
+                                      <Check
+                                        className={`w-3 h-3 shrink-0 stroke-[2.5] ${
+                                          isActive ? 'opacity-100' : 'opacity-35'
+                                        }`}
+                                      />
+                                    )}
+                                    <span className="truncate">{opt.label}</span>
+                                  </span>
+                                  <span className="font-mono text-[10px] opacity-80 shrink-0">
+                                    {opt.weight}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="hidden print:inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
+                            {pMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            <span>
+                              {pMeta.label} (Bobot {pMeta.weight}/3)
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border ${getReadOnlyStatusClass(
+                            pStatus,
+                            'parent'
+                          )}`}
                         >
-                          {pChecked && <Check className="w-4 h-4 stroke-[2.5]" />}
-                        </button>
-                        <span
-                          className={`text-xs font-medium ${
-                            pChecked ? 'text-emerald-700' : 'text-slate-500'
-                          }`}
-                        >
-                          {pChecked ? 'Sudah dilakukan' : 'Belum dicentang'}
-                        </span>
-                      </label>
+                          {pMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                          <span>{pMeta.label}</span>
+                          <span className="font-mono text-[11px] opacity-80">
+                            ({pMeta.weight}/3)
+                          </span>
+                        </div>
+                      )}
 
                       {canEditParent ? (
                         <input
@@ -474,34 +576,68 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
                     {/* Guru Column */}
                     <td className="py-3.5 px-4 space-y-2">
-                      <label
-                        className={`inline-flex items-center gap-2.5 select-none ${
-                          canEditTeacher ? 'cursor-pointer' : 'cursor-default'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={!canEditTeacher}
-                          onClick={() => handleToggleTeacherCheck(ind.id, ind.description)}
-                          aria-label={`Ceklis Guru indikator ${idx + 1}`}
-                          className={`w-6 h-6 rounded border flex items-center justify-center transition-colors ${
-                            tChecked
-                              ? 'bg-[#1B365D] border-[#1B365D] text-white'
-                              : canEditTeacher
-                              ? 'bg-white border-slate-400 hover:border-[#1B365D]'
-                              : 'bg-slate-100 border-slate-300'
-                          }`}
+                      {canEditTeacher ? (
+                        <>
+                          <div
+                            role="radiogroup"
+                            aria-label={`Penilaian Guru indikator ${idx + 1}`}
+                            className="grid grid-cols-2 gap-1.5 no-print"
+                          >
+                            {CHECKLIST_OPTIONS.map((opt) => {
+                              const isActive = tStatus === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={isActive}
+                                  onClick={() =>
+                                    handleSelectTeacherCheck(ind.id, ind.description, opt.value)
+                                  }
+                                  className={`px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
+                                    opt.value,
+                                    isActive,
+                                    'teacher'
+                                  )}`}
+                                >
+                                  <span className="inline-flex items-center gap-1 truncate">
+                                    {opt.weight > 0 && (
+                                      <Check
+                                        className={`w-3 h-3 shrink-0 stroke-[2.5] ${
+                                          isActive ? 'opacity-100' : 'opacity-35'
+                                        }`}
+                                      />
+                                    )}
+                                    <span className="truncate">{opt.label}</span>
+                                  </span>
+                                  <span className="font-mono text-[10px] opacity-80 shrink-0">
+                                    {opt.weight}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="hidden print:inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
+                            {tMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            <span>
+                              {tMeta.label} (Bobot {tMeta.weight}/3)
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border ${getReadOnlyStatusClass(
+                            tStatus,
+                            'teacher'
+                          )}`}
                         >
-                          {tChecked && <Check className="w-4 h-4 stroke-[2.5]" />}
-                        </button>
-                        <span
-                          className={`text-xs font-medium ${
-                            tChecked ? 'text-[#1B365D]' : 'text-slate-500'
-                          }`}
-                        >
-                          {tChecked ? 'Sudah dilakukan' : 'Belum dicentang'}
-                        </span>
-                      </label>
+                          {tMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                          <span>{tMeta.label}</span>
+                          <span className="font-mono text-[11px] opacity-80">
+                            ({tMeta.weight}/3)
+                          </span>
+                        </div>
+                      )}
 
                       {canEditTeacher ? (
                         <input
@@ -531,12 +667,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
       {/* Section B: Rekapitulasi Hasil (Harian & Mingguan) */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
           <h3 className="text-base font-bold text-slate-900">
-            B. Rekapitulasi Hasil (Harian & Mingguan — Minggu ke-{weekNumber})
+            B. Rekapitulasi Hasil Berbobot (Harian & Mingguan — Minggu ke-{weekNumber})
           </h3>
           <span className="text-xs text-slate-500">
-            Rumus PDF: (Jumlah indikator dicentang ÷ {rubric.indicators.length}) × 100%
+            Rumus: (Total Skor Bobot ÷ Skor Maksimal) × 100% · Maks {parentSummary.maxScore} poin/hari
           </span>
         </div>
 
@@ -545,10 +681,14 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
             <thead>
               <tr className="bg-slate-100 text-slate-700 text-xs font-semibold border-b border-slate-200">
                 <th className="py-2.5 px-4 text-left">Nilai Kebopkrian</th>
-                <th className="py-2.5 px-4 text-right">Ceklis Orang Tua (Hari Ini)</th>
-                <th className="py-2.5 px-4 text-right">Ceklis Guru (Hari Ini)</th>
-                <th className="py-2.5 px-4 text-right">Kumulatif Minggu ke-{weekNumber} (Rumah)</th>
-                <th className="py-2.5 px-4 text-right">Kumulatif Minggu ke-{weekNumber} (Sekolah)</th>
+                <th className="py-2.5 px-4 text-right">Orang Tua (Hari Ini)</th>
+                <th className="py-2.5 px-4 text-right">Guru (Hari Ini)</th>
+                <th className="py-2.5 px-4 text-right">
+                  Minggu ke-{weekNumber} Rumah ({weeklyParentSummary.assessedDays} hr)
+                </th>
+                <th className="py-2.5 px-4 text-right">
+                  Minggu ke-{weekNumber} Sekolah ({weeklyTeacherSummary.assessedDays} hr)
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 tabular-nums">
@@ -560,40 +700,62 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   <tr key={val.valueName}>
                     <td className="py-2.5 px-4 font-medium text-slate-900">{val.valueName}</td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs">
-                      {val.done} / {val.total} ({val.pct}%)
+                      {val.score} / {val.maxScore} ({val.pct}%)
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs">
-                      {tVal.done} / {tVal.total} ({tVal.pct}%)
+                      {tVal.score} / {tVal.maxScore} ({tVal.pct}%)
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs">
-                      {wpVal.done} / {wpVal.total} ({wpVal.pct}%)
+                      {wpVal.score} / {wpVal.maxScore} ({wpVal.pct}%)
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs">
-                      {wtVal.done} / {wtVal.total} ({wtVal.pct}%)
+                      {wtVal.score} / {wtVal.maxScore} ({wtVal.pct}%)
                     </td>
                   </tr>
                 );
               })}
               <tr className="bg-slate-50 font-bold text-slate-900">
-                <td className="py-3 px-4">TOTAL</td>
+                <td className="py-3 px-4">TOTAL SKOR</td>
                 <td className="py-3 px-4 text-right font-mono text-xs">
-                  {parentSummary.checkedCount} / {parentSummary.total} ({parentSummary.percentage}%)
+                  {parentSummary.score} / {parentSummary.maxScore} ({parentSummary.percentage}%)
                 </td>
                 <td className="py-3 px-4 text-right font-mono text-xs">
-                  {teacherSummary.checkedCount} / {teacherSummary.total} ({teacherSummary.percentage}%)
+                  {teacherSummary.score} / {teacherSummary.maxScore} ({teacherSummary.percentage}%)
                 </td>
                 <td className="py-3 px-4 text-right font-mono text-xs text-emerald-700">
-                  {weeklyParentSummary.checkedCount} / {weeklyParentSummary.total} ({weeklyParentSummary.percentage}%)
+                  {weeklyParentSummary.score} / {weeklyParentSummary.maxScore} ({weeklyParentSummary.percentage}%)
                 </td>
                 <td className="py-3 px-4 text-right font-mono text-xs text-[#1B365D]">
-                  {weeklyTeacherSummary.checkedCount} / {weeklyTeacherSummary.total} ({weeklyTeacherSummary.percentage}%)
+                  {weeklyTeacherSummary.score} / {weeklyTeacherSummary.maxScore} ({weeklyTeacherSummary.percentage}%)
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+        {/* Daily Distribution Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <span className="font-semibold text-slate-700">Sebaran Hari Ini (Rumah):</span>
+            <span className="font-mono text-slate-700">
+              Dilakukan: {parentSummary.countsByStatus.dilakukan} · Sering:{' '}
+              {parentSummary.countsByStatus.sering} · Kadang:{' '}
+              {parentSummary.countsByStatus.kadang_kadang} · Belum:{' '}
+              {parentSummary.countsByStatus.belum_dilakukan}
+            </span>
+          </div>
+          <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <span className="font-semibold text-slate-700">Sebaran Hari Ini (Sekolah):</span>
+            <span className="font-mono text-slate-700">
+              Dilakukan: {teacherSummary.countsByStatus.dilakukan} · Sering:{' '}
+              {teacherSummary.countsByStatus.sering} · Kadang:{' '}
+              {teacherSummary.countsByStatus.kadang_kadang} · Belum:{' '}
+              {teacherSummary.countsByStatus.belum_dilakukan}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
           <div className="p-4 border border-slate-200 rounded-lg">
             <p className="text-xs text-slate-500">Kategori Perkembangan (Lingkungan Rumah · Mingguan)</p>
             <div className="mt-1 flex items-center gap-2">

@@ -12,7 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  computeChecklistSummary,
+  computePeriodChecklistSummary,
   DEFAULT_CLASSES,
   getIsoWeekNumber,
   getTodayIsoDate,
@@ -76,32 +76,26 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
     return assessments.filter((a) => a.date.startsWith(selectedMonth));
   }, [assessments, selectedMonth]);
 
-  // Helper to compute monthly cumulative (at least once in the month) summary per student
+  // Helper to compute monthly weighted summary per student
   const getStudentMonthlySummary = (studentId: string) => {
     const items = monthAssessments.filter((a) => a.studentId === studentId);
-    const parentAgg: Record<string, boolean> = {};
-    const teacherAgg: Record<string, boolean> = {};
-    let hasViolation = false;
+    const hasViolation = items.some((a) => a.integrityFlag);
 
-    for (const a of items) {
-      if (a.integrityFlag) hasViolation = true;
-      if (a.parentChecks) {
-        for (const [k, v] of Object.entries(a.parentChecks)) {
-          if (v) parentAgg[k] = true;
-        }
-      }
-      if (a.teacherChecks) {
-        for (const [k, v] of Object.entries(a.teacherChecks)) {
-          if (v) teacherAgg[k] = true;
-        }
-      }
-    }
-
-    const parentSummary = computeChecklistSummary(rubric.indicators, parentAgg, rubric.categories);
-    const teacherSummary = computeChecklistSummary(rubric.indicators, teacherAgg, rubric.categories);
+    const parentSummary = computePeriodChecklistSummary(
+      rubric.indicators,
+      items,
+      'parent',
+      rubric.categories
+    );
+    const teacherSummary = computePeriodChecklistSummary(
+      rubric.indicators,
+      items,
+      'teacher',
+      rubric.categories
+    );
 
     return {
-      daysCount: items.length,
+      daysCount: Math.max(parentSummary.assessedDays, teacherSummary.assessedDays, items.length),
       hasViolation,
       parentSummary,
       teacherSummary,
@@ -119,16 +113,13 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
     let countedStudents = 0;
     for (const s of activeStudents) {
       const items = monthAssessments.filter((a) => a.studentId === s.id);
-      if (items.length > 0) {
-        const teacherAgg: Record<string, boolean> = {};
-        for (const a of items) {
-          if (a.teacherChecks) {
-            for (const [k, v] of Object.entries(a.teacherChecks)) {
-              if (v) teacherAgg[k] = true;
-            }
-          }
-        }
-        const tSum = computeChecklistSummary(rubric.indicators, teacherAgg, rubric.categories);
+      const tSum = computePeriodChecklistSummary(
+        rubric.indicators,
+        items,
+        'teacher',
+        rubric.categories
+      );
+      if (tSum.assessedDays > 0) {
         teacherPctSum += tSum.percentage;
         countedStudents++;
       }
@@ -788,10 +779,10 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
                               {pVal.valueName}
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono text-emerald-700">
-                              {pVal.done}/{pVal.total} ({pVal.pct}%)
+                              {pVal.score}/{pVal.maxScore} ({pVal.pct}%)
                             </td>
                             <td className="py-2.5 px-4 text-right font-mono text-[#1B365D]">
-                              {tVal ? `${tVal.done}/${tVal.total} (${tVal.pct}%)` : '0/0 (0%)'}
+                              {tVal ? `${tVal.score}/${tVal.maxScore} (${tVal.pct}%)` : '0/0 (0%)'}
                             </td>
                           </tr>
                         );

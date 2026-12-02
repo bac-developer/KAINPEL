@@ -97,16 +97,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
     for (const s of classStudents) {
       const a = assessments.find((item) => item.studentId === s.id && item.date === selectedDate);
-      const pCount = a
-        ? rubric.indicators.filter((ind) => Boolean(a.parentChecks?.[ind.id])).length
-        : 0;
-      const tCount = a
-        ? rubric.indicators.filter((ind) => Boolean(a.teacherChecks?.[ind.id])).length
-        : 0;
-      if (pCount > 0) parentDoneCount++;
-      if (tCount > 0) teacherDoneCount++;
-      totalPctSum +=
-        rubric.indicators.length > 0 ? (tCount / rubric.indicators.length) * 100 : 0;
+      const pSum = computeChecklistSummary(
+        rubric.indicators,
+        a?.parentChecks || {},
+        rubric.categories
+      );
+      const tSum = computeChecklistSummary(
+        rubric.indicators,
+        a?.teacherChecks || {},
+        rubric.categories
+      );
+      if (a && Object.keys(a.parentChecks || {}).length > 0) parentDoneCount++;
+      if (a && Object.keys(a.teacherChecks || {}).length > 0) teacherDoneCount++;
+      totalPctSum += tSum.percentage;
     }
 
     return {
@@ -115,7 +118,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       teacherDoneCount,
       avgTeacherPct: total > 0 ? Math.round(totalPctSum / total) : 0,
     };
-  }, [classStudents, assessments, selectedDate, rubric.indicators]);
+  }, [classStudents, assessments, selectedDate, rubric]);
 
   if (assignedClasses.length === 0) {
     return (
@@ -296,13 +299,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                         {stu.parentName} · <span className="text-xs text-slate-500">{stu.relationship}</span>
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
-                        <span className={pSum.checkedCount > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
-                          {pSum.checkedCount}/{pSum.total} ({pSum.percentage}%)
+                        <span className={pSum.score > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}>
+                          {pSum.score}/{pSum.maxScore} ({pSum.percentage}%)
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
-                        <span className={tSum.checkedCount > 0 ? 'text-[#1B365D] font-semibold' : 'text-slate-400'}>
-                          {tSum.checkedCount}/{tSum.total} ({tSum.percentage}%)
+                        <span className={tSum.score > 0 ? 'text-[#1B365D] font-semibold' : 'text-slate-400'}>
+                          {tSum.score}/{tSum.maxScore} ({tSum.percentage}%)
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">

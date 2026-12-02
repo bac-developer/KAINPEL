@@ -924,10 +924,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <p className="text-slate-500">{item.parentName}</p>
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums">
-                            {pSum.checkedCount}/{pSum.total} ({pSum.percentage}%)
+                            {pSum.score}/{pSum.maxScore} ({pSum.percentage}%)
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums">
-                            {tSum.checkedCount}/{tSum.total} ({tSum.percentage}%)
+                            {tSum.score}/{tSum.maxScore} ({tSum.percentage}%)
                           </td>
                           <td className="py-3 px-4 font-semibold">
                             {item.integrityFlag ? (

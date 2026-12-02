@@ -1,7 +1,27 @@
-import { RubricCategory, RubricIndicator } from '../types';
+import {
+  ChecklistStatus,
+  CheckValue,
+  DailyAssessment,
+  RubricCategory,
+  RubricIndicator,
+} from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'bogotaacademiccenter@gmail.com';
 export const BOOTSTRAPPED_PRINCIPAL_EMAIL = 'fransiscus.xaverius1420@admin.sd.belajar.id';
+
+export const MAX_CHECKLIST_WEIGHT = 3;
+
+export const CHECKLIST_OPTIONS: {
+  value: ChecklistStatus;
+  label: string;
+  shortLabel: string;
+  weight: number;
+}[] = [
+  { value: 'dilakukan', label: 'Dilakukan', shortLabel: 'Dilakukan', weight: 3 },
+  { value: 'sering', label: 'Sering', shortLabel: 'Sering', weight: 2 },
+  { value: 'kadang_kadang', label: 'Kadang-kadang', shortLabel: 'Kadang', weight: 1 },
+  { value: 'belum_dilakukan', label: 'Belum dilakukan', shortLabel: 'Belum', weight: 0 },
+];
 
 export const DEFAULT_CLASSES = [
   { id: '1A', name: 'Kelas 1A', grade: 1 },
@@ -20,9 +40,9 @@ export const DEFAULT_CLASSES = [
 
 export const DEFAULT_INSTRUCTIONS: string[] = [
   'Orang tua/wali dan guru kelas mengamati serta mendampingi kebiasaan anak setiap hari dan selama 1 (satu) minggu pemantauan.',
-  'Centang (✓) kolom "Sudah dilakukan" apabila perilaku tersebut benar-benar dilakukan secara nyata dan konsisten.',
-  'Jika belum dilakukan, biarkan kolom centang kosong. Isilah berdasarkan pengamatan yang jujur dan objektif.',
-  'Gunakan hasil sebagai bahan percakapan, apresiasi, dan pembiasaan karakter; bukan untuk menghukum atau membandingkan anak.',
+  'Pilih salah satu status pada setiap indikator: Dilakukan (bobot 3), Sering (bobot 2), Kadang-kadang (bobot 1), atau Belum dilakukan (bobot 0).',
+  'Isilah berdasarkan pengamatan yang jujur dan objektif sesuai intensitas perilaku anak sehari-hari di rumah maupun di sekolah.',
+  'Gunakan hasil persentase pembobotan sebagai bahan percakapan, apresiasi, dan pembiasaan karakter; bukan untuk menghukum atau membandingkan anak.',
 ];
 
 export const DEFAULT_REFLECTION_PROMPTS: string[] = [
@@ -155,32 +175,222 @@ export function formatIndonesianDate(dateStr: string): string {
   });
 }
 
-export function computeChecklistSummary(
-  indicators: RubricIndicator[],
-  checks: Record<string, boolean>,
-  categories: RubricCategory[]
-) {
-  const total = indicators.length || 1;
-  const checkedCount = indicators.filter((ind) => Boolean(checks[ind.id])).length;
-  const percentage = Math.round((checkedCount / total) * 10000) / 100;
+export function normalizeCheckValue(val: CheckValue | undefined): ChecklistStatus {
+  if (val === 'dilakukan' || val === true || val === 3) return 'dilakukan';
+  if (val === 'sering' || val === 2) return 'sering';
+  if (val === 'kadang_kadang' || val === 1) return 'kadang_kadang';
+  return 'belum_dilakukan';
+}
 
-  const groupedNames = Array.from(new Set(indicators.map((i) => i.valueName)));
-  const byValue = groupedNames.map((valueName) => {
-    const items = indicators.filter((i) => i.valueName === valueName);
-    const done = items.filter((i) => Boolean(checks[i.id])).length;
-    const pct = items.length ? Math.round((done / items.length) * 10000) / 100 : 0;
-    return { valueName, done, total: items.length, pct };
-  });
+export function getCheckWeight(val: CheckValue | undefined): number {
+  const status = normalizeCheckValue(val);
+  switch (status) {
+    case 'dilakukan':
+      return 3;
+    case 'sering':
+      return 2;
+    case 'kadang_kadang':
+      return 1;
+    default:
+      return 0;
+  }
+}
 
+export function getCheckOptionMeta(val: CheckValue | undefined) {
+  const status = normalizeCheckValue(val);
+  return (
+    CHECKLIST_OPTIONS.find((opt) => opt.value === status) ||
+    CHECKLIST_OPTIONS[CHECKLIST_OPTIONS.length - 1]
+  );
+}
+
+export interface ValueChecklistSummary {
+  valueName: string;
+  done: number;
+  total: number;
+  score: number;
+  maxScore: number;
+  pct: number;
+}
+
+export interface ChecklistSummaryResult {
+  checkedCount: number;
+  total: number;
+  score: number;
+  maxScore: number;
+  assessedDays: number;
+  percentage: number;
+  countsByStatus: Record<ChecklistStatus, number>;
+  byValue: ValueChecklistSummary[];
+  category: RubricCategory;
+}
+
+function findCategoryForPct(percentage: number, categories: RubricCategory[]): RubricCategory {
   const roundedPct = Math.round(percentage);
-  const category =
+  return (
     categories.find((c) => roundedPct >= c.minPct && roundedPct <= c.maxPct) ||
     categories[categories.length - 1] || {
       minPct: 0,
       maxPct: 100,
       label: 'Dalam Pemantauan',
       description: '',
-    };
+    }
+  );
+}
 
-  return { checkedCount, total: indicators.length, percentage, byValue, category };
+export function computeChecklistSummary(
+  indicators: RubricIndicator[],
+  checks: Record<string, CheckValue>,
+  categories: RubricCategory[]
+): ChecklistSummaryResult {
+  const countsByStatus: Record<ChecklistStatus, number> = {
+    dilakukan: 0,
+    sering: 0,
+    kadang_kadang: 0,
+    belum_dilakukan: 0,
+  };
+
+  let score = 0;
+  let checkedCount = 0;
+
+  for (const ind of indicators) {
+    const status = normalizeCheckValue(checks[ind.id]);
+    const weight = getCheckWeight(status);
+    countsByStatus[status] += 1;
+    score += weight;
+    if (weight > 0) checkedCount += 1;
+  }
+
+  const maxScore = indicators.length * MAX_CHECKLIST_WEIGHT;
+  const percentage = maxScore > 0 ? Math.round((score / maxScore) * 10000) / 100 : 0;
+
+  const groupedNames = Array.from(new Set(indicators.map((i) => i.valueName)));
+  const byValue: ValueChecklistSummary[] = groupedNames.map((valueName) => {
+    const items = indicators.filter((i) => i.valueName === valueName);
+    let valScore = 0;
+    let done = 0;
+    for (const item of items) {
+      const w = getCheckWeight(checks[item.id]);
+      valScore += w;
+      if (w > 0) done += 1;
+    }
+    const valMax = items.length * MAX_CHECKLIST_WEIGHT;
+    const pct = valMax > 0 ? Math.round((valScore / valMax) * 10000) / 100 : 0;
+    return {
+      valueName,
+      done,
+      total: items.length,
+      score: valScore,
+      maxScore: valMax,
+      pct,
+    };
+  });
+
+  return {
+    checkedCount,
+    total: indicators.length,
+    score,
+    maxScore,
+    assessedDays: score > 0 || Object.keys(checks).length > 0 ? 1 : 0,
+    percentage,
+    countsByStatus,
+    byValue,
+    category: findCategoryForPct(percentage, categories),
+  };
+}
+
+export function computePeriodChecklistSummary(
+  indicators: RubricIndicator[],
+  assessments: DailyAssessment[],
+  side: 'parent' | 'teacher',
+  categories: RubricCategory[]
+): ChecklistSummaryResult {
+  const relevantAssessments = assessments.filter((a) => {
+    const checks = side === 'parent' ? a.parentChecks : a.teacherChecks;
+    return checks && Object.keys(checks).length > 0;
+  });
+
+  const assessedDays = relevantAssessments.length;
+  const countsByStatus: Record<ChecklistStatus, number> = {
+    dilakukan: 0,
+    sering: 0,
+    kadang_kadang: 0,
+    belum_dilakukan: 0,
+  };
+
+  if (assessedDays === 0) {
+    const groupedNames = Array.from(new Set(indicators.map((i) => i.valueName)));
+    return {
+      checkedCount: 0,
+      total: indicators.length,
+      score: 0,
+      maxScore: 0,
+      assessedDays: 0,
+      percentage: 0,
+      countsByStatus,
+      byValue: groupedNames.map((valueName) => ({
+        valueName,
+        done: 0,
+        total: indicators.filter((i) => i.valueName === valueName).length,
+        score: 0,
+        maxScore: 0,
+        pct: 0,
+      })),
+      category: findCategoryForPct(0, categories),
+    };
+  }
+
+  let totalScore = 0;
+  const indicatorEverPositive = new Set<string>();
+
+  for (const a of relevantAssessments) {
+    const checks = (side === 'parent' ? a.parentChecks : a.teacherChecks) || {};
+    for (const ind of indicators) {
+      const status = normalizeCheckValue(checks[ind.id]);
+      const w = getCheckWeight(status);
+      countsByStatus[status] += 1;
+      totalScore += w;
+      if (w > 0) indicatorEverPositive.add(ind.id);
+    }
+  }
+
+  const maxScore = assessedDays * indicators.length * MAX_CHECKLIST_WEIGHT;
+  const percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 10000) / 100 : 0;
+
+  const groupedNames = Array.from(new Set(indicators.map((i) => i.valueName)));
+  const byValue: ValueChecklistSummary[] = groupedNames.map((valueName) => {
+    const items = indicators.filter((i) => i.valueName === valueName);
+    let valScore = 0;
+    const itemEverPositive = new Set<string>();
+    for (const a of relevantAssessments) {
+      const checks = (side === 'parent' ? a.parentChecks : a.teacherChecks) || {};
+      for (const item of items) {
+        const w = getCheckWeight(checks[item.id]);
+        valScore += w;
+        if (w > 0) itemEverPositive.add(item.id);
+      }
+    }
+    const valMax = assessedDays * items.length * MAX_CHECKLIST_WEIGHT;
+    const pct = valMax > 0 ? Math.round((valScore / valMax) * 10000) / 100 : 0;
+    return {
+      valueName,
+      done: itemEverPositive.size,
+      total: items.length,
+      score: valScore,
+      maxScore: valMax,
+      pct,
+    };
+  });
+
+  return {
+    checkedCount: indicatorEverPositive.size,
+    total: indicators.length,
+    score: totalScore,
+    maxScore,
+    assessedDays,
+    percentage,
+    countsByStatus,
+    byValue,
+    category: findCategoryForPct(percentage, categories),
+  };
 }
