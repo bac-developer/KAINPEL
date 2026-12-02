@@ -402,11 +402,11 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <div className="flex flex-wrap items-center gap-3 tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              Dilakukan = 3
+              Sering = 3
             </span>
             <span className="inline-flex items-center gap-1.5 text-teal-700 font-medium">
               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              Sering = 2
+              Dilakukan = 2
             </span>
             <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium">
               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -444,12 +444,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   if (!isActive) {
                     return 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50';
                   }
-                  if (optValue === 'dilakukan') {
+                  if (optValue === 'sering') {
                     return side === 'parent'
                       ? 'bg-emerald-600 border-emerald-600 text-white'
                       : 'bg-[#1B365D] border-[#1B365D] text-white';
                   }
-                  if (optValue === 'sering') {
+                  if (optValue === 'dilakukan') {
                     return side === 'parent'
                       ? 'bg-teal-600 border-teal-600 text-white'
                       : 'bg-blue-700 border-blue-700 text-white';
@@ -461,12 +461,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 };
 
                 const getReadOnlyStatusClass = (status: ChecklistStatus, side: 'parent' | 'teacher') => {
-                  if (status === 'dilakukan') {
+                  if (status === 'sering') {
                     return side === 'parent'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : 'bg-blue-50 border-blue-200 text-[#1B365D]';
                   }
-                  if (status === 'sering') {
+                  if (status === 'dilakukan') {
                     return 'bg-teal-50 border-teal-200 text-teal-800';
                   }
                   if (status === 'kadang_kadang') {
@@ -738,8 +738,8 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <span className="font-semibold text-slate-700">Sebaran Hari Ini (Rumah):</span>
             <span className="font-mono text-slate-700">
-              Dilakukan: {parentSummary.countsByStatus.dilakukan} · Sering:{' '}
-              {parentSummary.countsByStatus.sering} · Kadang:{' '}
+              Sering: {parentSummary.countsByStatus.sering} · Dilakukan:{' '}
+              {parentSummary.countsByStatus.dilakukan} · Kadang:{' '}
               {parentSummary.countsByStatus.kadang_kadang} · Belum:{' '}
               {parentSummary.countsByStatus.belum_dilakukan}
             </span>
@@ -747,8 +747,8 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <span className="font-semibold text-slate-700">Sebaran Hari Ini (Sekolah):</span>
             <span className="font-mono text-slate-700">
-              Dilakukan: {teacherSummary.countsByStatus.dilakukan} · Sering:{' '}
-              {teacherSummary.countsByStatus.sering} · Kadang:{' '}
+              Sering: {teacherSummary.countsByStatus.sering} · Dilakukan:{' '}
+              {teacherSummary.countsByStatus.dilakukan} · Kadang:{' '}
               {teacherSummary.countsByStatus.kadang_kadang} · Belum:{' '}
               {teacherSummary.countsByStatus.belum_dilakukan}
             </span>

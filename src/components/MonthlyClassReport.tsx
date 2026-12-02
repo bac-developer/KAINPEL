@@ -227,7 +227,7 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
               <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
                 <p className="font-semibold text-slate-900">Keterangan Pembobotan & Kategori Perkembangan:</p>
                 <p className="text-slate-600">
-                  Pembobotan Indikator: Dilakukan = 3 · Sering = 2 · Kadang-kadang = 1 · Belum dilakukan = 0. Persentase = (Total Skor Bobot ÷ Skor Maksimal) × 100%.
+                  Pembobotan Indikator: Sering = 3 · Dilakukan = 2 · Kadang-kadang = 1 · Belum dilakukan = 0. Persentase = (Total Skor Bobot ÷ Skor Maksimal) × 100%.
                 </p>
                 <p className="text-slate-600">
                   86–100%: Sangat berkembang · 71–85%: Berkembang sesuai harapan · 56–70%: Mulai berkembang · 0–55%: Perlu pendampingan dan pembiasaan. Hasil laporan ini digunakan sebagai bahan refleksi dan pendampingan karakter siswa.

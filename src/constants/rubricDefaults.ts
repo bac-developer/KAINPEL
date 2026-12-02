@@ -17,8 +17,8 @@ export const CHECKLIST_OPTIONS: {
   shortLabel: string;
   weight: number;
 }[] = [
-  { value: 'dilakukan', label: 'Dilakukan', shortLabel: 'Dilakukan', weight: 3 },
-  { value: 'sering', label: 'Sering', shortLabel: 'Sering', weight: 2 },
+  { value: 'sering', label: 'Sering', shortLabel: 'Sering', weight: 3 },
+  { value: 'dilakukan', label: 'Dilakukan', shortLabel: 'Dilakukan', weight: 2 },
   { value: 'kadang_kadang', label: 'Kadang-kadang', shortLabel: 'Kadang', weight: 1 },
   { value: 'belum_dilakukan', label: 'Belum dilakukan', shortLabel: 'Belum', weight: 0 },
 ];
@@ -40,7 +40,7 @@ export const DEFAULT_CLASSES = [
 
 export const DEFAULT_INSTRUCTIONS: string[] = [
   'Orang tua/wali dan guru kelas mengamati serta mendampingi kebiasaan anak setiap hari dan selama 1 (satu) minggu pemantauan.',
-  'Pilih salah satu status pada setiap indikator: Dilakukan (bobot 3), Sering (bobot 2), Kadang-kadang (bobot 1), atau Belum dilakukan (bobot 0).',
+  'Pilih salah satu status pada setiap indikator: Sering (bobot 3), Dilakukan (bobot 2), Kadang-kadang (bobot 1), atau Belum dilakukan (bobot 0).',
   'Isilah berdasarkan pengamatan yang jujur dan objektif sesuai intensitas perilaku anak sehari-hari di rumah maupun di sekolah.',
   'Gunakan hasil persentase pembobotan sebagai bahan percakapan, apresiasi, dan pembiasaan karakter; bukan untuk menghukum atau membandingkan anak.',
 ];
@@ -176,8 +176,8 @@ export function formatIndonesianDate(dateStr: string): string {
 }
 
 export function normalizeCheckValue(val: CheckValue | undefined): ChecklistStatus {
-  if (val === 'dilakukan' || val === true || val === 3) return 'dilakukan';
-  if (val === 'sering' || val === 2) return 'sering';
+  if (val === 'sering' || val === true || val === 3) return 'sering';
+  if (val === 'dilakukan' || val === 2) return 'dilakukan';
   if (val === 'kadang_kadang' || val === 1) return 'kadang_kadang';
   return 'belum_dilakukan';
 }
@@ -185,9 +185,9 @@ export function normalizeCheckValue(val: CheckValue | undefined): ChecklistStatu
 export function getCheckWeight(val: CheckValue | undefined): number {
   const status = normalizeCheckValue(val);
   switch (status) {
-    case 'dilakukan':
-      return 3;
     case 'sering':
+      return 3;
+    case 'dilakukan':
       return 2;
     case 'kadang_kadang':
       return 1;
