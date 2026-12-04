@@ -46,9 +46,11 @@ export const DEFAULT_INSTRUCTIONS: string[] = [
 ];
 
 export const DEFAULT_REFLECTION_PROMPTS: string[] = [
-  'Perilaku baik yang paling terlihat pada anak minggu ini:',
-  'Hal yang masih perlu dibiasakan atau didampingi:',
-  'Apresiasi atau dukungan yang diberikan kepada anak:',
+  '1. Perilaku positif apa yang paling menonjol dari anak selama mengikuti kegiatan pembelajaran CI atau reguler?',
+  '2. Perubahan atau perkembangan karakter apa yang mulai terlihat pada anak?',
+  '3. Perilaku apa yang masih perlu ditingkatkan atau mendapatkan pendampingan?',
+  '4. Apakah ada pengalaman khusus selama kegiatan CI/ pembelajaran reguler yang menunjukkan penerapan nilai kasih, integritas, atau pelayanan yang tulus?',
+  '5. Apa saran atau masukan orang tua untuk pengembangan kegiatan CI atau pembelajaran reguler selanjutnya?',
 ];
 
 export const DEFAULT_INDICATORS: RubricIndicator[] = [
@@ -202,6 +204,15 @@ export function isLegacyNineIndicatorRubric(indicators: RubricIndicator[] | unde
     NEW_PDF_INDICATOR_PREFIXES.some((prefix) => (ind.description || '').trim().startsWith(prefix))
   ).length;
   return matchingNewPrefixes < 5;
+}
+
+export function isLegacyThreeReflectionPrompts(prompts: string[] | undefined): boolean {
+  if (!Array.isArray(prompts) || prompts.length === 0) return true;
+  if (prompts.length !== 3) return false;
+  return (
+    prompts[0]?.trim() === 'Perilaku baik yang paling terlihat pada anak minggu ini:' ||
+    !prompts.some((p) => p.includes('pembelajaran CI atau reguler'))
+  );
 }
 
 export const DEFAULT_CATEGORIES: RubricCategory[] = [

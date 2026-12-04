@@ -816,28 +816,45 @@ export const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({
                               <td className="py-2.5 px-3 font-mono font-semibold text-[#1B365D] whitespace-nowrap">
                                 Minggu ke-{ref.weekNumber}
                               </td>
-                              <td className="py-2.5 px-3 space-y-1 text-slate-700">
+                              <td className="py-2.5 px-3 space-y-1.5 text-slate-700">
                                 {ref.goodBehavior && (
                                   <p>
-                                    <span className="font-semibold text-slate-900">Perilaku baik:</span>{' '}
+                                    <span className="font-semibold text-slate-900">1. Perilaku positif menonjol:</span>{' '}
                                     {ref.goodBehavior}
+                                  </p>
+                                )}
+                                {ref.characterGrowth && (
+                                  <p>
+                                    <span className="font-semibold text-slate-900">2. Perkembangan karakter:</span>{' '}
+                                    {ref.characterGrowth}
                                   </p>
                                 )}
                                 {ref.needsGuidance && (
                                   <p>
-                                    <span className="font-semibold text-slate-900">Perlu didampingi:</span>{' '}
+                                    <span className="font-semibold text-slate-900">3. Perlu ditingkatkan/didampingi:</span>{' '}
                                     {ref.needsGuidance}
                                   </p>
                                 )}
-                                {ref.appreciation && (
+                                {ref.specialExperience && (
                                   <p>
-                                    <span className="font-semibold text-slate-900">Apresiasi:</span>{' '}
-                                    {ref.appreciation}
+                                    <span className="font-semibold text-slate-900">4. Pengalaman khusus nilai Kebopkrian:</span>{' '}
+                                    {ref.specialExperience}
                                   </p>
                                 )}
-                                {!ref.goodBehavior && !ref.needsGuidance && !ref.appreciation && (
-                                  <span className="text-slate-400">Belum diisi orang tua</span>
+                                {(ref.parentSuggestions || ref.appreciation) && (
+                                  <p>
+                                    <span className="font-semibold text-slate-900">5. Saran / masukan orang tua:</span>{' '}
+                                    {ref.parentSuggestions || ref.appreciation}
+                                  </p>
                                 )}
+                                {!ref.goodBehavior &&
+                                  !ref.characterGrowth &&
+                                  !ref.needsGuidance &&
+                                  !ref.specialExperience &&
+                                  !ref.parentSuggestions &&
+                                  !ref.appreciation && (
+                                    <span className="text-slate-400">Belum diisi orang tua</span>
+                                  )}
                               </td>
                               <td className="py-2.5 px-3 text-slate-700">
                                 {ref.teacherFeedback || (

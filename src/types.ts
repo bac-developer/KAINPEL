@@ -161,7 +161,10 @@ export interface WeeklyReflection {
   teacherUids: string[];
   weekNumber: number;
   goodBehavior: string;
+  characterGrowth?: string;
   needsGuidance: string;
+  specialExperience?: string;
+  parentSuggestions?: string;
   appreciation: string;
   parentSignatureDate: string;
   teacherFeedback: string;

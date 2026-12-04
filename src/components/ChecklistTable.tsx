@@ -12,6 +12,7 @@ import {
   CHECKLIST_OPTIONS,
   computeChecklistSummary,
   computePeriodChecklistSummary,
+  DEFAULT_REFLECTION_PROMPTS,
   formatIndonesianDate,
   getCheckOptionMeta,
   getIsoWeekNumber,
@@ -58,8 +59,10 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const [teacherNotes, setTeacherNotes] = useState<Record<string, string>>({});
 
   const [goodBehavior, setGoodBehavior] = useState('');
+  const [characterGrowth, setCharacterGrowth] = useState('');
   const [needsGuidance, setNeedsGuidance] = useState('');
-  const [appreciation, setAppreciation] = useState('');
+  const [specialExperience, setSpecialExperience] = useState('');
+  const [parentSuggestions, setParentSuggestions] = useState('');
   const [teacherFeedback, setTeacherFeedback] = useState('');
 
   const [savingStatus, setSavingStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -85,8 +88,10 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
   useEffect(() => {
     setGoodBehavior(reflection?.goodBehavior || '');
+    setCharacterGrowth(reflection?.characterGrowth || '');
     setNeedsGuidance(reflection?.needsGuidance || '');
-    setAppreciation(reflection?.appreciation || '');
+    setSpecialExperience(reflection?.specialExperience || '');
+    setParentSuggestions(reflection?.parentSuggestions || reflection?.appreciation || '');
     setTeacherFeedback(reflection?.teacherFeedback || '');
   }, [reflection, student.id, weekNumber]);
 
@@ -244,8 +249,11 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         student,
         weekNumber,
         goodBehavior: canEditParent ? goodBehavior : undefined,
+        characterGrowth: canEditParent ? characterGrowth : undefined,
         needsGuidance: canEditParent ? needsGuidance : undefined,
-        appreciation: canEditParent ? appreciation : undefined,
+        specialExperience: canEditParent ? specialExperience : undefined,
+        parentSuggestions: canEditParent ? parentSuggestions : undefined,
+        appreciation: canEditParent ? '' : undefined,
         parentSignatureDate: canEditParent ? formatIndonesianDate(date) : undefined,
         teacherFeedback: canEditTeacher ? teacherFeedback : undefined,
       });
@@ -798,7 +806,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         </div>
       </div>
 
-      {/* Section C: Refleksi Singkat Orang Tua/Wali & Tanggapan Guru */}
+      {/* Section C: Refleksi dan Catatan Orang Tua & Pendampingan Guru */}
       <form
         onSubmit={handleSaveReflection}
         className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
@@ -806,7 +814,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-4">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              C. Refleksi Singkat Orang Tua/Wali & Pendampingan Guru (Minggu ke-{weekNumber})
+              C. Refleksi dan Catatan Orang Tua &amp; Pendampingan Guru (Minggu ke-{weekNumber})
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Bahan percakapan, apresiasi, dan pendampingan karakter bersama antara rumah dan sekolah.
@@ -848,8 +856,8 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {rubric.reflectionPrompts[0] || 'Perilaku baik yang paling terlihat pada anak minggu ini:'}
+              <label className="block text-xs font-semibold text-slate-700 mb-1 leading-relaxed">
+                {rubric.reflectionPrompts[0] || DEFAULT_REFLECTION_PROMPTS[0]}
               </label>
               <textarea
                 rows={3}
@@ -857,14 +865,29 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 value={goodBehavior}
                 onChange={(e) => setGoodBehavior(e.target.value)}
                 maxLength={1000}
-                placeholder={canEditParent ? 'Tuliskan pengamatan perilaku baik anak...' : 'Belum diisi orang tua'}
+                placeholder={canEditParent ? 'Tuliskan pengamatan perilaku positif anak...' : 'Belum diisi orang tua'}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {rubric.reflectionPrompts[1] || 'Hal yang masih perlu dibiasakan atau didampingi:'}
+              <label className="block text-xs font-semibold text-slate-700 mb-1 leading-relaxed">
+                {rubric.reflectionPrompts[1] || DEFAULT_REFLECTION_PROMPTS[1]}
+              </label>
+              <textarea
+                rows={3}
+                disabled={!canEditParent}
+                value={characterGrowth}
+                onChange={(e) => setCharacterGrowth(e.target.value)}
+                maxLength={1000}
+                placeholder={canEditParent ? 'Tuliskan perubahan atau perkembangan karakter anak...' : 'Belum diisi orang tua'}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1 leading-relaxed">
+                {rubric.reflectionPrompts[2] || DEFAULT_REFLECTION_PROMPTS[2]}
               </label>
               <textarea
                 rows={3}
@@ -872,22 +895,37 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 value={needsGuidance}
                 onChange={(e) => setNeedsGuidance(e.target.value)}
                 maxLength={1000}
-                placeholder={canEditParent ? 'Tuliskan hal yang perlu dibiasakan...' : 'Belum diisi orang tua'}
+                placeholder={canEditParent ? 'Tuliskan perilaku yang masih perlu ditingkatkan atau didampingi...' : 'Belum diisi orang tua'}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {rubric.reflectionPrompts[2] || 'Apresiasi atau dukungan yang diberikan kepada anak:'}
+              <label className="block text-xs font-semibold text-slate-700 mb-1 leading-relaxed">
+                {rubric.reflectionPrompts[3] || DEFAULT_REFLECTION_PROMPTS[3]}
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 disabled={!canEditParent}
-                value={appreciation}
-                onChange={(e) => setAppreciation(e.target.value)}
+                value={specialExperience}
+                onChange={(e) => setSpecialExperience(e.target.value)}
                 maxLength={1000}
-                placeholder={canEditParent ? 'Tuliskan apresiasi atau dukungan kepada anak...' : 'Belum diisi orang tua'}
+                placeholder={canEditParent ? 'Tuliskan pengalaman khusus penerapan kasih, integritas, atau pelayanan yang tulus...' : 'Belum diisi orang tua'}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1 leading-relaxed">
+                {rubric.reflectionPrompts[4] || DEFAULT_REFLECTION_PROMPTS[4]}
+              </label>
+              <textarea
+                rows={3}
+                disabled={!canEditParent}
+                value={parentSuggestions}
+                onChange={(e) => setParentSuggestions(e.target.value)}
+                maxLength={1000}
+                placeholder={canEditParent ? 'Tuliskan saran atau masukan orang tua untuk kegiatan CI / pembelajaran reguler...' : 'Belum diisi orang tua'}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:border-[#1B365D]"
               />
             </div>
@@ -896,10 +934,10 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <div className="space-y-4 flex flex-col justify-between">
             <div>
               <label className="block text-xs font-semibold text-[#1B365D] mb-1">
-                Catatan & Pendampingan Guru Kelas:
+                Catatan &amp; Pendampingan Guru Kelas:
               </label>
               <textarea
-                rows={6}
+                rows={10}
                 disabled={!canEditTeacher}
                 value={teacherFeedback}
                 onChange={(e) => setTeacherFeedback(e.target.value)}

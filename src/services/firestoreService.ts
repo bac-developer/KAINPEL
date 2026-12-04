@@ -26,6 +26,7 @@ import {
   DEFAULT_REFLECTION_PROMPTS,
   getIsoWeekNumber,
   isLegacyNineIndicatorRubric,
+  isLegacyThreeReflectionPrompts,
   normalizeCheckValue,
 } from '../constants/rubricDefaults';
 import {
@@ -293,7 +294,10 @@ export async function ensureLatestDefaultRubric(adminUid: string) {
     }
 
     const existing = rubricSnap.data() as RubricConfig;
-    if (isLegacyNineIndicatorRubric(existing.indicators)) {
+    const needsIndicatorsUpgrade = isLegacyNineIndicatorRubric(existing.indicators);
+    const needsPromptsUpgrade = isLegacyThreeReflectionPrompts(existing.reflectionPrompts);
+
+    if (needsIndicatorsUpgrade || needsPromptsUpgrade) {
       await setDoc(rubricRef, {
         title: existing.title || 'LEMBAR PEMANTAUAN PENERAPAN NILAI-NILAI KEBOPKRIAN',
         subtitle:
@@ -303,11 +307,12 @@ export async function ensureLatestDefaultRubric(adminUid: string) {
           Array.isArray(existing.instructions) && existing.instructions.length > 0
             ? existing.instructions
             : DEFAULT_INSTRUCTIONS,
-        reflectionPrompts:
-          Array.isArray(existing.reflectionPrompts) && existing.reflectionPrompts.length > 0
-            ? existing.reflectionPrompts
-            : DEFAULT_REFLECTION_PROMPTS,
-        indicators: DEFAULT_INDICATORS,
+        reflectionPrompts: needsPromptsUpgrade
+          ? DEFAULT_REFLECTION_PROMPTS
+          : Array.isArray(existing.reflectionPrompts) && existing.reflectionPrompts.length > 0
+          ? existing.reflectionPrompts
+          : DEFAULT_REFLECTION_PROMPTS,
+        indicators: needsIndicatorsUpgrade ? DEFAULT_INDICATORS : existing.indicators,
         categories:
           Array.isArray(existing.categories) && existing.categories.length > 0
             ? existing.categories
@@ -1503,7 +1508,10 @@ export async function saveWeeklyReflection(params: {
   student: Student;
   weekNumber: number;
   goodBehavior?: string;
+  characterGrowth?: string;
   needsGuidance?: string;
+  specialExperience?: string;
+  parentSuggestions?: string;
   appreciation?: string;
   parentSignatureDate?: string;
   teacherFeedback?: string;
@@ -1521,6 +1529,7 @@ export async function saveWeeklyReflection(params: {
       const studentSnap = await getDoc(doc(db, 'students', params.student.id));
       const liveStudent = studentSnap.exists() ? (studentSnap.data() as Student) : params.student;
       const teacherUids = Array.isArray(liveStudent.teacherUids) ? liveStudent.teacherUids : [];
+      const canWriteParentFields = params.actorRole === 'orangtua' || params.actorRole === 'admin';
 
       await setDoc(ref, {
         studentId: params.student.id,
@@ -1530,10 +1539,13 @@ export async function saveWeeklyReflection(params: {
         classId: liveStudent.classId,
         teacherUids,
         weekNumber: clampedWeek,
-        goodBehavior: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.goodBehavior, VALIDATION_LIMITS.REFLECTION_MAX) : '',
-        needsGuidance: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.needsGuidance, VALIDATION_LIMITS.REFLECTION_MAX) : '',
-        appreciation: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.appreciation, VALIDATION_LIMITS.REFLECTION_MAX) : '',
-        parentSignatureDate: params.actorRole === 'orangtua' || params.actorRole === 'admin' ? clampStr(params.parentSignatureDate, 40) : '',
+        goodBehavior: canWriteParentFields ? clampStr(params.goodBehavior, VALIDATION_LIMITS.REFLECTION_MAX) : '',
+        characterGrowth: canWriteParentFields ? clampStr(params.characterGrowth, VALIDATION_LIMITS.REFLECTION_MAX) : '',
+        needsGuidance: canWriteParentFields ? clampStr(params.needsGuidance, VALIDATION_LIMITS.REFLECTION_MAX) : '',
+        specialExperience: canWriteParentFields ? clampStr(params.specialExperience, VALIDATION_LIMITS.REFLECTION_MAX) : '',
+        parentSuggestions: canWriteParentFields ? clampStr(params.parentSuggestions, VALIDATION_LIMITS.REFLECTION_MAX) : '',
+        appreciation: canWriteParentFields ? clampStr(params.appreciation, VALIDATION_LIMITS.REFLECTION_MAX) : '',
+        parentSignatureDate: canWriteParentFields ? clampStr(params.parentSignatureDate, 40) : '',
         teacherFeedback: params.actorRole === 'guru' || params.actorRole === 'admin' ? clampStr(params.teacherFeedback, VALIDATION_LIMITS.REFLECTION_MAX) : '',
         integrityFlag: params.actorRole === 'admin' ? Boolean(params.integrityFlag) : false,
         adminNote: params.actorRole === 'admin' ? clampStr(params.adminNote, VALIDATION_LIMITS.ADMIN_NOTE_MAX) : '',
@@ -1543,7 +1555,10 @@ export async function saveWeeklyReflection(params: {
     } else if (params.actorRole === 'orangtua') {
       await updateDoc(ref, {
         goodBehavior: clampStr(params.goodBehavior, VALIDATION_LIMITS.REFLECTION_MAX),
+        characterGrowth: clampStr(params.characterGrowth, VALIDATION_LIMITS.REFLECTION_MAX),
         needsGuidance: clampStr(params.needsGuidance, VALIDATION_LIMITS.REFLECTION_MAX),
+        specialExperience: clampStr(params.specialExperience, VALIDATION_LIMITS.REFLECTION_MAX),
+        parentSuggestions: clampStr(params.parentSuggestions, VALIDATION_LIMITS.REFLECTION_MAX),
         appreciation: clampStr(params.appreciation, VALIDATION_LIMITS.REFLECTION_MAX),
         parentSignatureDate: clampStr(params.parentSignatureDate, 40),
         updatedAt: serverTimestamp(),
@@ -1556,7 +1571,10 @@ export async function saveWeeklyReflection(params: {
     } else {
       await updateDoc(ref, {
         goodBehavior: params.goodBehavior !== undefined ? clampStr(params.goodBehavior, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().goodBehavior ?? '',
+        characterGrowth: params.characterGrowth !== undefined ? clampStr(params.characterGrowth, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().characterGrowth ?? '',
         needsGuidance: params.needsGuidance !== undefined ? clampStr(params.needsGuidance, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().needsGuidance ?? '',
+        specialExperience: params.specialExperience !== undefined ? clampStr(params.specialExperience, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().specialExperience ?? '',
+        parentSuggestions: params.parentSuggestions !== undefined ? clampStr(params.parentSuggestions, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().parentSuggestions ?? '',
         appreciation: params.appreciation !== undefined ? clampStr(params.appreciation, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().appreciation ?? '',
         parentSignatureDate: params.parentSignatureDate !== undefined ? clampStr(params.parentSignatureDate, 40) : snap.data().parentSignatureDate ?? '',
         teacherFeedback: params.teacherFeedback !== undefined ? clampStr(params.teacherFeedback, VALIDATION_LIMITS.REFLECTION_MAX) : snap.data().teacherFeedback ?? '',
@@ -1645,10 +1663,15 @@ export function subscribeRubric(cb: (rubric: RubricConfig) => void) {
     (snap) => {
       if (snap.exists()) {
         const data = snap.data() as RubricConfig;
-        if (isLegacyNineIndicatorRubric(data.indicators)) {
+        const needsIndicatorsUpgrade = isLegacyNineIndicatorRubric(data.indicators);
+        const needsPromptsUpgrade = isLegacyThreeReflectionPrompts(data.reflectionPrompts);
+        if (needsIndicatorsUpgrade || needsPromptsUpgrade) {
           cb({
             ...data,
-            indicators: DEFAULT_INDICATORS,
+            indicators: needsIndicatorsUpgrade ? DEFAULT_INDICATORS : data.indicators,
+            reflectionPrompts: needsPromptsUpgrade
+              ? DEFAULT_REFLECTION_PROMPTS
+              : data.reflectionPrompts,
           });
         } else {
           cb(data);

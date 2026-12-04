@@ -242,7 +242,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'studentId', 'studentName', 'parentUid', 'parentName',
           'classId', 'teacherUids', 'weekNumber',
-          'goodBehavior', 'needsGuidance', 'appreciation',
+          'goodBehavior', 'characterGrowth', 'needsGuidance',
+          'specialExperience', 'parentSuggestions', 'appreciation',
           'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
           'adminNote', 'createdAt', 'updatedAt'
         ]) &&
@@ -254,7 +255,10 @@ service cloud.firestore {
         isValidStringList(data.teacherUids, 10) &&
         data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
         data.goodBehavior is string && data.goodBehavior.size() <= 1000 &&
+        (!('characterGrowth' in data) || (data.characterGrowth is string && data.characterGrowth.size() <= 1000)) &&
         data.needsGuidance is string && data.needsGuidance.size() <= 1000 &&
+        (!('specialExperience' in data) || (data.specialExperience is string && data.specialExperience.size() <= 1000)) &&
+        (!('parentSuggestions' in data) || (data.parentSuggestions is string && data.parentSuggestions.size() <= 1000)) &&
         data.appreciation is string && data.appreciation.size() <= 1000 &&
         data.parentSignatureDate is string && data.parentSignatureDate.size() <= 40 &&
         data.teacherFeedback is string && data.teacherFeedback.size() <= 1000 &&
@@ -648,7 +652,10 @@ service cloud.firestore {
           (
             request.auth.uid in get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids &&
             incoming().goodBehavior == '' &&
+            (!('characterGrowth' in incoming()) || incoming().characterGrowth == '') &&
             incoming().needsGuidance == '' &&
+            (!('specialExperience' in incoming()) || incoming().specialExperience == '') &&
+            (!('parentSuggestions' in incoming()) || incoming().parentSuggestions == '') &&
             incoming().appreciation == '' &&
             incoming().parentSignatureDate == '' &&
             incoming().integrityFlag == false &&
@@ -670,7 +677,11 @@ service cloud.firestore {
                 get(/databases/$(database)/documents/students/$(existing().studentId)).data.parentUid == request.auth.uid
               )
             ) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['goodBehavior', 'needsGuidance', 'appreciation', 'parentSignatureDate', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'goodBehavior', 'characterGrowth', 'needsGuidance',
+              'specialExperience', 'parentSuggestions', 'appreciation',
+              'parentSignatureDate', 'updatedAt'
+            ])
           ) ||
           (
             (
