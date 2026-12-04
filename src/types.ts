@@ -128,8 +128,13 @@ export interface RubricConfig {
   updatedAt: Timestamp | null;
 }
 
-export type ChecklistStatus = 'dilakukan' | 'sering' | 'kadang_kadang' | 'belum_dilakukan';
-export type CheckValue = ChecklistStatus | boolean | number;
+export type ChecklistStatus =
+  | 'selalu_dilakukan'
+  | 'sering'
+  | 'kadang_kadang'
+  | 'belum_dilakukan'
+  | 'tidak_teramati';
+export type CheckValue = ChecklistStatus | boolean | number | 'dilakukan' | 'sering_dilakukan';
 
 export interface DailyAssessment {
   id?: string;

@@ -9,7 +9,7 @@ import {
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'bogotaacademiccenter@gmail.com';
 export const BOOTSTRAPPED_PRINCIPAL_EMAIL = 'fransiscus.xaverius1420@admin.sd.belajar.id';
 
-export const MAX_CHECKLIST_WEIGHT = 3;
+export const MAX_CHECKLIST_WEIGHT = 4;
 
 export const CHECKLIST_OPTIONS: {
   value: ChecklistStatus;
@@ -17,10 +17,11 @@ export const CHECKLIST_OPTIONS: {
   shortLabel: string;
   weight: number;
 }[] = [
-  { value: 'sering', label: 'Sering', shortLabel: 'Sering', weight: 3 },
-  { value: 'dilakukan', label: 'Dilakukan', shortLabel: 'Dilakukan', weight: 2 },
-  { value: 'kadang_kadang', label: 'Kadang-kadang', shortLabel: 'Kadang', weight: 1 },
-  { value: 'belum_dilakukan', label: 'Belum dilakukan', shortLabel: 'Belum', weight: 0 },
+  { value: 'selalu_dilakukan', label: 'Selalu dilakukan', shortLabel: 'Selalu', weight: 4 },
+  { value: 'sering', label: 'Sering dilakukan', shortLabel: 'Sering', weight: 3 },
+  { value: 'kadang_kadang', label: 'Kadang-kadang', shortLabel: 'Kadang', weight: 2 },
+  { value: 'belum_dilakukan', label: 'Belum dilakukan', shortLabel: 'Belum', weight: 1 },
+  { value: 'tidak_teramati', label: 'Tidak teramati', shortLabel: 'Tidak teramati', weight: 0 },
 ];
 
 export const DEFAULT_CLASSES = [
@@ -40,7 +41,7 @@ export const DEFAULT_CLASSES = [
 
 export const DEFAULT_INSTRUCTIONS: string[] = [
   'Orang tua/wali dan guru kelas mengamati serta mendampingi kebiasaan anak setiap hari dan selama 1 (satu) minggu pemantauan.',
-  'Pilih salah satu status pada setiap indikator: Sering (bobot 3), Dilakukan (bobot 2), Kadang-kadang (bobot 1), atau Belum dilakukan (bobot 0).',
+  'Pilih salah satu status pada setiap indikator: Selalu dilakukan (bobot 4), Sering dilakukan (bobot 3), Kadang-kadang (bobot 2), Belum dilakukan (bobot 1), atau Tidak teramati (bobot 0).',
   'Isilah berdasarkan pengamatan yang jujur dan objektif sesuai intensitas perilaku anak sehari-hari di rumah maupun di sekolah.',
   'Gunakan hasil persentase pembobotan sebagai bahan percakapan, apresiasi, dan pembiasaan karakter; bukan untuk menghukum atau membandingkan anak.',
 ];
@@ -215,6 +216,11 @@ export function isLegacyThreeReflectionPrompts(prompts: string[] | undefined): b
   );
 }
 
+export function isLegacyInstructions(instructions: string[] | undefined): boolean {
+  if (!Array.isArray(instructions) || instructions.length === 0) return true;
+  return !instructions.some((inst) => inst.includes('Selalu dilakukan (bobot 4)'));
+}
+
 export const DEFAULT_CATEGORIES: RubricCategory[] = [
   { minPct: 86, maxPct: 100, label: 'Sangat berkembang', description: 'Pembiasaan karakter sangat konsisten' },
   { minPct: 71, maxPct: 85, label: 'Berkembang sesuai harapan', description: 'Pembiasaan karakter berjalan baik' },
@@ -257,20 +263,23 @@ export function formatIndonesianDate(dateStr: string): string {
 }
 
 export function normalizeCheckValue(val: CheckValue | undefined): ChecklistStatus {
-  if (val === 'sering' || val === true || val === 3) return 'sering';
-  if (val === 'dilakukan' || val === 2) return 'dilakukan';
-  if (val === 'kadang_kadang' || val === 1) return 'kadang_kadang';
-  return 'belum_dilakukan';
+  if (val === 'selalu_dilakukan' || val === true || val === 4) return 'selalu_dilakukan';
+  if (val === 'sering' || val === 'sering_dilakukan' || val === 'dilakukan' || val === 3) return 'sering';
+  if (val === 'kadang_kadang' || val === 2) return 'kadang_kadang';
+  if (val === 'belum_dilakukan' || val === 1) return 'belum_dilakukan';
+  return 'tidak_teramati';
 }
 
 export function getCheckWeight(val: CheckValue | undefined): number {
   const status = normalizeCheckValue(val);
   switch (status) {
+    case 'selalu_dilakukan':
+      return 4;
     case 'sering':
       return 3;
-    case 'dilakukan':
-      return 2;
     case 'kadang_kadang':
+      return 2;
+    case 'belum_dilakukan':
       return 1;
     default:
       return 0;
@@ -325,10 +334,11 @@ export function computeChecklistSummary(
   categories: RubricCategory[]
 ): ChecklistSummaryResult {
   const countsByStatus: Record<ChecklistStatus, number> = {
-    dilakukan: 0,
+    selalu_dilakukan: 0,
     sering: 0,
     kadang_kadang: 0,
     belum_dilakukan: 0,
+    tidak_teramati: 0,
   };
 
   let score = 0;
@@ -393,10 +403,11 @@ export function computePeriodChecklistSummary(
 
   const assessedDays = relevantAssessments.length;
   const countsByStatus: Record<ChecklistStatus, number> = {
-    dilakukan: 0,
+    selalu_dilakukan: 0,
     sering: 0,
     kadang_kadang: 0,
     belum_dilakukan: 0,
+    tidak_teramati: 0,
   };
 
   if (assessedDays === 0) {

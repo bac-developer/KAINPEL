@@ -25,6 +25,7 @@ import {
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
   getIsoWeekNumber,
+  isLegacyInstructions,
   isLegacyNineIndicatorRubric,
   isLegacyThreeReflectionPrompts,
   normalizeCheckValue,
@@ -296,17 +297,19 @@ export async function ensureLatestDefaultRubric(adminUid: string) {
     const existing = rubricSnap.data() as RubricConfig;
     const needsIndicatorsUpgrade = isLegacyNineIndicatorRubric(existing.indicators);
     const needsPromptsUpgrade = isLegacyThreeReflectionPrompts(existing.reflectionPrompts);
+    const needsInstructionsUpgrade = isLegacyInstructions(existing.instructions);
 
-    if (needsIndicatorsUpgrade || needsPromptsUpgrade) {
+    if (needsIndicatorsUpgrade || needsPromptsUpgrade || needsInstructionsUpgrade) {
       await setDoc(rubricRef, {
         title: existing.title || 'LEMBAR PEMANTAUAN PENERAPAN NILAI-NILAI KEBOPKRIAN',
         subtitle:
           existing.subtitle ||
           'Pembiasaan Karakter Siswa di Lingkungan Rumah & Sekolah — SD BOPKRI Gondolayu',
-        instructions:
-          Array.isArray(existing.instructions) && existing.instructions.length > 0
-            ? existing.instructions
-            : DEFAULT_INSTRUCTIONS,
+        instructions: needsInstructionsUpgrade
+          ? DEFAULT_INSTRUCTIONS
+          : Array.isArray(existing.instructions) && existing.instructions.length > 0
+          ? existing.instructions
+          : DEFAULT_INSTRUCTIONS,
         reflectionPrompts: needsPromptsUpgrade
           ? DEFAULT_REFLECTION_PROMPTS
           : Array.isArray(existing.reflectionPrompts) && existing.reflectionPrompts.length > 0
@@ -1665,9 +1668,11 @@ export function subscribeRubric(cb: (rubric: RubricConfig) => void) {
         const data = snap.data() as RubricConfig;
         const needsIndicatorsUpgrade = isLegacyNineIndicatorRubric(data.indicators);
         const needsPromptsUpgrade = isLegacyThreeReflectionPrompts(data.reflectionPrompts);
-        if (needsIndicatorsUpgrade || needsPromptsUpgrade) {
+        const needsInstructionsUpgrade = isLegacyInstructions(data.instructions);
+        if (needsIndicatorsUpgrade || needsPromptsUpgrade || needsInstructionsUpgrade) {
           cb({
             ...data,
+            instructions: needsInstructionsUpgrade ? DEFAULT_INSTRUCTIONS : data.instructions,
             indicators: needsIndicatorsUpgrade ? DEFAULT_INDICATORS : data.indicators,
             reflectionPrompts: needsPromptsUpgrade
               ? DEFAULT_REFLECTION_PROMPTS

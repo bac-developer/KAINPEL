@@ -16,6 +16,7 @@ import {
   formatIndonesianDate,
   getCheckOptionMeta,
   getIsoWeekNumber,
+  MAX_CHECKLIST_WEIGHT,
   normalizeCheckValue,
 } from '../constants/rubricDefaults';
 import { saveDailyAssessment, saveWeeklyReflection } from '../services/firestoreService';
@@ -410,18 +411,21 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <div className="flex flex-wrap items-center gap-3 tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              Sering = 3
+              Selalu dilakukan = 4
             </span>
             <span className="inline-flex items-center gap-1.5 text-teal-700 font-medium">
               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              Dilakukan = 2
+              Sering dilakukan = 3
             </span>
             <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium">
               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              Kadang-kadang = 1
+              Kadang-kadang = 2
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-rose-700 font-medium">
+              Belum dilakukan = 1
             </span>
             <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
-              Belum dilakukan = 0
+              Tidak teramati = 0
             </span>
           </div>
         </div>
@@ -432,9 +436,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
               <tr className="bg-[#1B365D] text-white text-xs font-semibold">
                 <th className="py-3 px-4 w-12 text-center">No.</th>
                 <th className="py-3 px-4 w-32">Nilai Kebopkrian</th>
-                <th className="py-3 px-4 min-w-[230px]">Indikator Perilaku</th>
-                <th className="py-3 px-4 min-w-[250px]">Orang Tua (Lingkungan Rumah)</th>
-                <th className="py-3 px-4 min-w-[250px]">Guru (Lingkungan Sekolah)</th>
+                <th className="py-3 px-4 min-w-[220px]">Indikator Perilaku</th>
+                <th className="py-3 px-4 min-w-[270px]">Orang Tua (Lingkungan Rumah)</th>
+                <th className="py-3 px-4 min-w-[270px]">Guru (Lingkungan Sekolah)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
@@ -452,12 +456,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   if (!isActive) {
                     return 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50';
                   }
-                  if (optValue === 'sering') {
+                  if (optValue === 'selalu_dilakukan') {
                     return side === 'parent'
                       ? 'bg-emerald-600 border-emerald-600 text-white'
                       : 'bg-[#1B365D] border-[#1B365D] text-white';
                   }
-                  if (optValue === 'dilakukan') {
+                  if (optValue === 'sering') {
                     return side === 'parent'
                       ? 'bg-teal-600 border-teal-600 text-white'
                       : 'bg-blue-700 border-blue-700 text-white';
@@ -465,20 +469,26 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   if (optValue === 'kadang_kadang') {
                     return 'bg-amber-500 border-amber-500 text-white';
                   }
+                  if (optValue === 'belum_dilakukan') {
+                    return 'bg-rose-600 border-rose-600 text-white';
+                  }
                   return 'bg-slate-200 border-slate-400 text-slate-900';
                 };
 
                 const getReadOnlyStatusClass = (status: ChecklistStatus, side: 'parent' | 'teacher') => {
-                  if (status === 'sering') {
+                  if (status === 'selalu_dilakukan') {
                     return side === 'parent'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       : 'bg-blue-50 border-blue-200 text-[#1B365D]';
                   }
-                  if (status === 'dilakukan') {
+                  if (status === 'sering') {
                     return 'bg-teal-50 border-teal-200 text-teal-800';
                   }
                   if (status === 'kadang_kadang') {
                     return 'bg-amber-50 border-amber-200 text-amber-800';
+                  }
+                  if (status === 'belum_dilakukan') {
+                    return 'bg-rose-50 border-rose-200 text-rose-800';
                   }
                   return 'bg-slate-100 border-slate-200 text-slate-500';
                 };
@@ -511,6 +521,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                           >
                             {CHECKLIST_OPTIONS.map((opt) => {
                               const isActive = pStatus === opt.value;
+                              const isZeroSpan = opt.value === 'tidak_teramati';
                               return (
                                 <button
                                   key={opt.value}
@@ -520,14 +531,14 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                                   onClick={() =>
                                     handleSelectParentCheck(ind.id, ind.description, opt.value)
                                   }
-                                  className={`px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
+                                  className={`${isZeroSpan ? 'col-span-2 ' : ''}px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
                                     opt.value,
                                     isActive,
                                     'parent'
                                   )}`}
                                 >
                                   <span className="inline-flex items-center gap-1 truncate">
-                                    {opt.weight > 0 && (
+                                    {opt.weight > 1 && (
                                       <Check
                                         className={`w-3 h-3 shrink-0 stroke-[2.5] ${
                                           isActive ? 'opacity-100' : 'opacity-35'
@@ -544,9 +555,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                             })}
                           </div>
                           <div className="hidden print:inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
-                            {pMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            {pMeta.weight > 1 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                             <span>
-                              {pMeta.label} (Bobot {pMeta.weight}/3)
+                              {pMeta.label} (Bobot {pMeta.weight}/{MAX_CHECKLIST_WEIGHT})
                             </span>
                           </div>
                         </>
@@ -557,10 +568,10 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                             'parent'
                           )}`}
                         >
-                          {pMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                          {pMeta.weight > 1 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                           <span>{pMeta.label}</span>
                           <span className="font-mono text-[11px] opacity-80">
-                            ({pMeta.weight}/3)
+                            ({pMeta.weight}/{MAX_CHECKLIST_WEIGHT})
                           </span>
                         </div>
                       )}
@@ -600,6 +611,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                           >
                             {CHECKLIST_OPTIONS.map((opt) => {
                               const isActive = tStatus === opt.value;
+                              const isZeroSpan = opt.value === 'tidak_teramati';
                               return (
                                 <button
                                   key={opt.value}
@@ -609,14 +621,14 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                                   onClick={() =>
                                     handleSelectTeacherCheck(ind.id, ind.description, opt.value)
                                   }
-                                  className={`px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
+                                  className={`${isZeroSpan ? 'col-span-2 ' : ''}px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
                                     opt.value,
                                     isActive,
                                     'teacher'
                                   )}`}
                                 >
                                   <span className="inline-flex items-center gap-1 truncate">
-                                    {opt.weight > 0 && (
+                                    {opt.weight > 1 && (
                                       <Check
                                         className={`w-3 h-3 shrink-0 stroke-[2.5] ${
                                           isActive ? 'opacity-100' : 'opacity-35'
@@ -633,9 +645,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                             })}
                           </div>
                           <div className="hidden print:inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
-                            {tMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            {tMeta.weight > 1 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                             <span>
-                              {tMeta.label} (Bobot {tMeta.weight}/3)
+                              {tMeta.label} (Bobot {tMeta.weight}/{MAX_CHECKLIST_WEIGHT})
                             </span>
                           </div>
                         </>
@@ -646,10 +658,10 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                             'teacher'
                           )}`}
                         >
-                          {tMeta.weight > 0 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                          {tMeta.weight > 1 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                           <span>{tMeta.label}</span>
                           <span className="font-mono text-[11px] opacity-80">
-                            ({tMeta.weight}/3)
+                            ({tMeta.weight}/{MAX_CHECKLIST_WEIGHT})
                           </span>
                         </div>
                       )}
@@ -753,19 +765,21 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <span className="font-semibold text-slate-700">Sebaran Hari Ini (Rumah):</span>
             <span className="font-mono text-slate-700">
-              Sering: {parentSummary.countsByStatus.sering} · Dilakukan:{' '}
-              {parentSummary.countsByStatus.dilakukan} · Kadang:{' '}
+              Selalu: {parentSummary.countsByStatus.selalu_dilakukan} · Sering:{' '}
+              {parentSummary.countsByStatus.sering} · Kadang:{' '}
               {parentSummary.countsByStatus.kadang_kadang} · Belum:{' '}
-              {parentSummary.countsByStatus.belum_dilakukan}
+              {parentSummary.countsByStatus.belum_dilakukan} · Tidak teramati:{' '}
+              {parentSummary.countsByStatus.tidak_teramati}
             </span>
           </div>
           <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <span className="font-semibold text-slate-700">Sebaran Hari Ini (Sekolah):</span>
             <span className="font-mono text-slate-700">
-              Sering: {teacherSummary.countsByStatus.sering} · Dilakukan:{' '}
-              {teacherSummary.countsByStatus.dilakukan} · Kadang:{' '}
+              Selalu: {teacherSummary.countsByStatus.selalu_dilakukan} · Sering:{' '}
+              {teacherSummary.countsByStatus.sering} · Kadang:{' '}
               {teacherSummary.countsByStatus.kadang_kadang} · Belum:{' '}
-              {teacherSummary.countsByStatus.belum_dilakukan}
+              {teacherSummary.countsByStatus.belum_dilakukan} · Tidak teramati:{' '}
+              {teacherSummary.countsByStatus.tidak_teramati}
             </span>
           </div>
         </div>
