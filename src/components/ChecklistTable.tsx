@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   Printer,
   Save,
@@ -437,8 +438,8 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 <th className="py-3 px-4 w-12 text-center">No.</th>
                 <th className="py-3 px-4 w-32">Nilai Kebopkrian</th>
                 <th className="py-3 px-4 min-w-[220px]">Indikator Perilaku</th>
-                <th className="py-3 px-4 min-w-[270px]">Orang Tua (Lingkungan Rumah)</th>
-                <th className="py-3 px-4 min-w-[270px]">Guru (Lingkungan Sekolah)</th>
+                <th className="py-3 px-4 min-w-[240px]">Orang Tua (Lingkungan Rumah)</th>
+                <th className="py-3 px-4 min-w-[240px]">Guru (Lingkungan Sekolah)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-sm">
@@ -448,31 +449,27 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 const tStatus = normalizeCheckValue(teacherChecks[ind.id]);
                 const tMeta = getCheckOptionMeta(tStatus);
 
-                const getOptionButtonClass = (
-                  optValue: ChecklistStatus,
-                  isActive: boolean,
+                const getSelectStyleClass = (
+                  status: ChecklistStatus,
                   side: 'parent' | 'teacher'
                 ) => {
-                  if (!isActive) {
-                    return 'bg-white border-slate-300 text-slate-700 hover:border-slate-500 hover:bg-slate-50';
-                  }
-                  if (optValue === 'selalu_dilakukan') {
+                  if (status === 'selalu_dilakukan') {
                     return side === 'parent'
-                      ? 'bg-emerald-600 border-emerald-600 text-white'
-                      : 'bg-[#1B365D] border-[#1B365D] text-white';
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-900 focus:border-emerald-600'
+                      : 'bg-blue-50 border-[#1B365D] text-[#1B365D] focus:border-[#1B365D]';
                   }
-                  if (optValue === 'sering') {
+                  if (status === 'sering') {
                     return side === 'parent'
-                      ? 'bg-teal-600 border-teal-600 text-white'
-                      : 'bg-blue-700 border-blue-700 text-white';
+                      ? 'bg-teal-50 border-teal-400 text-teal-900 focus:border-teal-600'
+                      : 'bg-sky-50 border-blue-600 text-blue-900 focus:border-blue-700';
                   }
-                  if (optValue === 'kadang_kadang') {
-                    return 'bg-amber-500 border-amber-500 text-white';
+                  if (status === 'kadang_kadang') {
+                    return 'bg-amber-50 border-amber-400 text-amber-900 focus:border-amber-600';
                   }
-                  if (optValue === 'belum_dilakukan') {
-                    return 'bg-rose-600 border-rose-600 text-white';
+                  if (status === 'belum_dilakukan') {
+                    return 'bg-rose-50 border-rose-400 text-rose-900 focus:border-rose-600';
                   }
-                  return 'bg-slate-200 border-slate-400 text-slate-900';
+                  return 'bg-white border-slate-300 text-slate-700 focus:border-[#1B365D]';
                 };
 
                 const getReadOnlyStatusClass = (status: ChecklistStatus, side: 'parent' | 'teacher') => {
@@ -514,45 +511,29 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                       )}
                       {canEditParent ? (
                         <>
-                          <div
-                            role="radiogroup"
-                            aria-label={`Penilaian Orang Tua indikator ${idx + 1}`}
-                            className="grid grid-cols-2 gap-1.5 no-print"
-                          >
-                            {CHECKLIST_OPTIONS.map((opt) => {
-                              const isActive = pStatus === opt.value;
-                              const isZeroSpan = opt.value === 'tidak_teramati';
-                              return (
-                                <button
-                                  key={opt.value}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={isActive}
-                                  onClick={() =>
-                                    handleSelectParentCheck(ind.id, ind.description, opt.value)
-                                  }
-                                  className={`${isZeroSpan ? 'col-span-2 ' : ''}px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
-                                    opt.value,
-                                    isActive,
-                                    'parent'
-                                  )}`}
-                                >
-                                  <span className="inline-flex items-center gap-1 truncate">
-                                    {opt.weight > 1 && (
-                                      <Check
-                                        className={`w-3 h-3 shrink-0 stroke-[2.5] ${
-                                          isActive ? 'opacity-100' : 'opacity-35'
-                                        }`}
-                                      />
-                                    )}
-                                    <span className="truncate">{opt.label}</span>
-                                  </span>
-                                  <span className="font-mono text-[10px] opacity-80 shrink-0">
-                                    {opt.weight}
-                                  </span>
-                                </button>
-                              );
-                            })}
+                          <div className="relative no-print">
+                            <select
+                              aria-label={`Penilaian Orang Tua indikator ${idx + 1}`}
+                              value={pStatus}
+                              onChange={(e) =>
+                                handleSelectParentCheck(
+                                  ind.id,
+                                  ind.description,
+                                  e.target.value as ChecklistStatus
+                                )
+                              }
+                              className={`w-full appearance-none pl-3 pr-8 py-2 text-xs font-semibold rounded-lg border cursor-pointer focus:outline-none transition-colors ${getSelectStyleClass(
+                                pStatus,
+                                'parent'
+                              )}`}
+                            >
+                              {CHECKLIST_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value} className="bg-white text-slate-800">
+                                  {opt.weight} — {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown className="w-4 h-4 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 opacity-70" />
                           </div>
                           <div className="hidden print:inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
                             {pMeta.weight > 1 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
@@ -604,45 +585,29 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                       )}
                       {canEditTeacher ? (
                         <>
-                          <div
-                            role="radiogroup"
-                            aria-label={`Penilaian Guru indikator ${idx + 1}`}
-                            className="grid grid-cols-2 gap-1.5 no-print"
-                          >
-                            {CHECKLIST_OPTIONS.map((opt) => {
-                              const isActive = tStatus === opt.value;
-                              const isZeroSpan = opt.value === 'tidak_teramati';
-                              return (
-                                <button
-                                  key={opt.value}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={isActive}
-                                  onClick={() =>
-                                    handleSelectTeacherCheck(ind.id, ind.description, opt.value)
-                                  }
-                                  className={`${isZeroSpan ? 'col-span-2 ' : ''}px-2 py-1.5 text-[11px] font-medium rounded border flex items-center justify-between gap-1 transition-colors text-left ${getOptionButtonClass(
-                                    opt.value,
-                                    isActive,
-                                    'teacher'
-                                  )}`}
-                                >
-                                  <span className="inline-flex items-center gap-1 truncate">
-                                    {opt.weight > 1 && (
-                                      <Check
-                                        className={`w-3 h-3 shrink-0 stroke-[2.5] ${
-                                          isActive ? 'opacity-100' : 'opacity-35'
-                                        }`}
-                                      />
-                                    )}
-                                    <span className="truncate">{opt.label}</span>
-                                  </span>
-                                  <span className="font-mono text-[10px] opacity-80 shrink-0">
-                                    {opt.weight}
-                                  </span>
-                                </button>
-                              );
-                            })}
+                          <div className="relative no-print">
+                            <select
+                              aria-label={`Penilaian Guru indikator ${idx + 1}`}
+                              value={tStatus}
+                              onChange={(e) =>
+                                handleSelectTeacherCheck(
+                                  ind.id,
+                                  ind.description,
+                                  e.target.value as ChecklistStatus
+                                )
+                              }
+                              className={`w-full appearance-none pl-3 pr-8 py-2 text-xs font-semibold rounded-lg border cursor-pointer focus:outline-none transition-colors ${getSelectStyleClass(
+                                tStatus,
+                                'teacher'
+                              )}`}
+                            >
+                              {CHECKLIST_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value} className="bg-white text-slate-800">
+                                  {opt.weight} — {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown className="w-4 h-4 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 opacity-70" />
                           </div>
                           <div className="hidden print:inline-flex items-center gap-1.5 text-xs font-medium text-slate-900">
                             {tMeta.weight > 1 && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
