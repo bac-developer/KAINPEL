@@ -39,6 +39,7 @@ import {
   adminSaveStudent,
   adminVerifyOrUpdateUser,
   BulkImportStudentRow,
+  ensureLatestDefaultRubric,
   normalizeClassId,
   saveDailyAssessment,
   syncAllClassRosters,
@@ -141,6 +142,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [excelError, setExcelError] = useState('');
   const [importingExcel, setImportingExcel] = useState(false);
   const hasSyncedRostersRef = React.useRef(false);
+  const hasCheckedRubricMigrationRef = React.useRef(false);
 
   // Assessments moderation state
   const [assessClassFilter, setAssessClassFilter] = useState<string>('ALL');
@@ -162,6 +164,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   });
   const [rubricLoadedFromProps, setRubricLoadedFromProps] = useState(false);
   const [savingRubric, setSavingRubric] = useState(false);
+
+  React.useEffect(() => {
+    if (!hasCheckedRubricMigrationRef.current) {
+      hasCheckedRubricMigrationRef.current = true;
+      ensureLatestDefaultRubric(adminProfile.uid).catch(() => {
+        // Non-blocking rubric migration check
+      });
+    }
+  }, [adminProfile.uid]);
 
   React.useEffect(() => {
     if (!rubricLoadedFromProps || rubric.updatedAt) {
@@ -1396,7 +1407,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </select>
                   </div>
 
-                  <div className="lg:col-span-5">
+                  <div className="lg:col-span-3">
                     <label className="block text-xs font-medium text-slate-600 mb-1">
                       Indikator Perilaku Utama
                     </label>
@@ -1412,9 +1423,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   </div>
 
-                  <div className="lg:col-span-4">
+                  <div className="lg:col-span-3">
                     <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Konteks Pengamatan Sekolah
+                      Diamati di Rumah (Orang Tua)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={ind.homeContext}
+                      onChange={(e) => {
+                        const updated = [...rubricDraft.indicators];
+                        updated[idx] = { ...ind, homeContext: e.target.value };
+                        setRubricDraft((p) => ({ ...p, indicators: updated }));
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
+                    />
+                  </div>
+
+                  <div className="lg:col-span-3">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Diamati di Sekolah (Guru)
                     </label>
                     <textarea
                       rows={2}

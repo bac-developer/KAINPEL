@@ -484,14 +484,16 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                       {ind.valueName}
                     </td>
                     <td className="py-3.5 px-4">
-                      <p className="text-sm text-slate-800 leading-relaxed">{ind.description}</p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Sekolah: {ind.schoolContext}
-                      </p>
+                      <p className="text-sm font-medium text-slate-800 leading-relaxed">{ind.description}</p>
                     </td>
 
                     {/* Orang Tua Column */}
                     <td className="py-3.5 px-4 space-y-2 bg-slate-50/30">
+                      {ind.homeContext && (
+                        <p className="text-[11px] text-slate-600 leading-snug">
+                          {ind.homeContext}
+                        </p>
+                      )}
                       {canEditParent ? (
                         <>
                           <div
@@ -576,6 +578,11 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
                     {/* Guru Column */}
                     <td className="py-3.5 px-4 space-y-2">
+                      {ind.schoolContext && (
+                        <p className="text-[11px] text-slate-600 leading-snug">
+                          {ind.schoolContext}
+                        </p>
+                      )}
                       {canEditTeacher ? (
                         <>
                           <div

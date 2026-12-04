@@ -25,6 +25,7 @@ import {
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
   getIsoWeekNumber,
+  isLegacyNineIndicatorRubric,
   normalizeCheckValue,
 } from '../constants/rubricDefaults';
 import {
@@ -273,7 +274,7 @@ export async function ensurePrincipalBootstrap(user: {
   }
 }
 
-export async function seedInitialSchoolData(adminUid: string) {
+export async function ensureLatestDefaultRubric(adminUid: string) {
   try {
     const rubricRef = doc(db, 'rubric_config', 'default');
     const rubricSnap = await getDoc(rubricRef);
@@ -288,7 +289,41 @@ export async function seedInitialSchoolData(adminUid: string) {
         updatedBy: adminUid,
         updatedAt: serverTimestamp(),
       });
+      return;
     }
+
+    const existing = rubricSnap.data() as RubricConfig;
+    if (isLegacyNineIndicatorRubric(existing.indicators)) {
+      await setDoc(rubricRef, {
+        title: existing.title || 'LEMBAR PEMANTAUAN PENERAPAN NILAI-NILAI KEBOPKRIAN',
+        subtitle:
+          existing.subtitle ||
+          'Pembiasaan Karakter Siswa di Lingkungan Rumah & Sekolah — SD BOPKRI Gondolayu',
+        instructions:
+          Array.isArray(existing.instructions) && existing.instructions.length > 0
+            ? existing.instructions
+            : DEFAULT_INSTRUCTIONS,
+        reflectionPrompts:
+          Array.isArray(existing.reflectionPrompts) && existing.reflectionPrompts.length > 0
+            ? existing.reflectionPrompts
+            : DEFAULT_REFLECTION_PROMPTS,
+        indicators: DEFAULT_INDICATORS,
+        categories:
+          Array.isArray(existing.categories) && existing.categories.length > 0
+            ? existing.categories
+            : DEFAULT_CATEGORIES,
+        updatedBy: adminUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'rubric_config/default');
+  }
+}
+
+export async function seedInitialSchoolData(adminUid: string) {
+  try {
+    await ensureLatestDefaultRubric(adminUid);
 
     const classesSnap = await getDocs(collection(db, 'classes'));
     if (classesSnap.empty) {
@@ -1609,7 +1644,15 @@ export function subscribeRubric(cb: (rubric: RubricConfig) => void) {
     doc(db, 'rubric_config', 'default'),
     (snap) => {
       if (snap.exists()) {
-        cb(snap.data() as RubricConfig);
+        const data = snap.data() as RubricConfig;
+        if (isLegacyNineIndicatorRubric(data.indicators)) {
+          cb({
+            ...data,
+            indicators: DEFAULT_INDICATORS,
+          });
+        } else {
+          cb(data);
+        }
       } else {
         cb({
           title: 'LEMBAR PEMANTAUAN PENERAPAN NILAI-NILAI KEBOPKRIAN',

@@ -66,7 +66,7 @@ export const DEFAULT_INDICATORS: RubricIndicator[] = [
     valueName: 'KASIH',
     description: 'Penuh perhatian: Memperhatikan kebutuhan, perasaan, dan kondisi orang lain.',
     schoolContext: 'Memperhatikan kebutuhan, perasaan, dan kondisi orang lain.',
-    homeContext: 'Memperhatikan perasaan dan kebutuhan anggota keluarga, misalnya saat ada yang sakit atau membutuhkan bantuan. Berbicara kepada orang tua dan anggota keluarga.',
+    homeContext: 'Memperhatikan perasaan dan kebutuhan anggota keluarga, misalnya saat ada yang sakit atau membutuhkan bantuan.',
   },
   {
     id: 'ind_3',
@@ -173,6 +173,36 @@ export const DEFAULT_INDICATORS: RubricIndicator[] = [
     homeContext: 'Menggunakan kata-kata yang sopan, mengucapkan tolong, maaf, dan terima kasih, serta menghormati anggota keluarga.',
   },
 ];
+
+const NEW_PDF_INDICATOR_PREFIXES = [
+  'Toleransi:',
+  'Penuh perhatian:',
+  'Lemah lembut:',
+  'Murah hati:',
+  'Sabar:',
+  'Jujur:',
+  'Disiplin:',
+  'Tanggung jawab:',
+  'Mandiri:',
+  'Adil:',
+  'Tulus:',
+  'Ramah:',
+  'Inisiatif:',
+  'Antusias:',
+  'Santun:',
+];
+
+export function isLegacyNineIndicatorRubric(indicators: RubricIndicator[] | undefined): boolean {
+  if (!Array.isArray(indicators) || indicators.length !== 9) return false;
+  const hasNewIds = indicators.some((ind) =>
+    ['ind_10', 'ind_11', 'ind_12', 'ind_13', 'ind_14', 'ind_15'].includes(ind.id)
+  );
+  if (hasNewIds) return false;
+  const matchingNewPrefixes = indicators.filter((ind) =>
+    NEW_PDF_INDICATOR_PREFIXES.some((prefix) => (ind.description || '').trim().startsWith(prefix))
+  ).length;
+  return matchingNewPrefixes < 5;
+}
 
 export const DEFAULT_CATEGORIES: RubricCategory[] = [
   { minPct: 86, maxPct: 100, label: 'Sangat berkembang', description: 'Pembiasaan karakter sangat konsisten' },
