@@ -208,7 +208,7 @@ export function isLegacyNineIndicatorRubric(indicators: RubricIndicator[] | unde
 
 export function isLegacyThreeReflectionPrompts(prompts: string[] | undefined): boolean {
   if (!Array.isArray(prompts) || prompts.length === 0) return true;
-  if (prompts.length !== 3) return false;
+  if (prompts.length >= 5) return false;
   return (
     prompts[0]?.trim() === 'Perilaku baik yang paling terlihat pada anak minggu ini:' ||
     !prompts.some((p) => p.includes('pembelajaran CI atau reguler'))
