@@ -9,11 +9,13 @@ import {
   Edit3,
   FileCheck2,
   FileSpreadsheet,
+  GraduationCap,
   Plus,
   RotateCcw,
   Save,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   UserCheck,
@@ -71,7 +73,14 @@ interface AdminDashboardProps {
   activityLogs: ActivityLog[];
 }
 
-type AdminTab = 'monitoring' | 'users' | 'students' | 'assessments' | 'rubric';
+type AdminTab =
+  | 'monitoring'
+  | 'parents'
+  | 'teachers'
+  | 'staff'
+  | 'students'
+  | 'assessments'
+  | 'rubric';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   adminProfile,
@@ -215,14 +224,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const classList = classes.length > 0 ? classes : DEFAULT_CLASSES.map((c) => ({ ...c, teacherUids: [], teacherNames: [], updatedAt: null }));
   const todayStr = getTodayIsoDate();
 
+  const isParentUser = (u: UserProfile) =>
+    u.role === 'orangtua' || (u.role === 'pending' && u.requestedRole === 'orangtua');
+  const isTeacherUser = (u: UserProfile) =>
+    u.role === 'guru' || (u.role === 'pending' && u.requestedRole === 'guru');
+  const isStaffUser = (u: UserProfile) => !isParentUser(u) && !isTeacherUser(u);
+
   const stats = useMemo(() => {
     const verifiedCount = users.filter((u) => u.status === 'verified').length;
     const pendingCount = users.filter((u) => u.status === 'pending').length;
+    const pendingParentsCount = users.filter(
+      (u) => isParentUser(u) && u.status === 'pending'
+    ).length;
+    const pendingTeachersCount = users.filter(
+      (u) => isTeacherUser(u) && u.status === 'pending'
+    ).length;
+    const pendingStaffCount = users.filter(
+      (u) => isStaffUser(u) && u.status === 'pending'
+    ).length;
+    const parentsCount = users.filter(isParentUser).length;
+    const teachersCount = users.filter(isTeacherUser).length;
+    const staffCount = users.filter(isStaffUser).length;
     const todayAssessments = assessments.filter((a) => a.date === todayStr).length;
     const flaggedCount =
       assessments.filter((a) => a.integrityFlag).length +
       activityLogs.filter((l) => l.severity === 'violation').length;
-    return { verifiedCount, pendingCount, todayAssessments, flaggedCount };
+    return {
+      verifiedCount,
+      pendingCount,
+      pendingParentsCount,
+      pendingTeachersCount,
+      pendingStaffCount,
+      parentsCount,
+      teachersCount,
+      staffCount,
+      todayAssessments,
+      flaggedCount,
+    };
   }, [users, assessments, activityLogs, todayStr]);
 
   const filteredLogs = useMemo(() => {
@@ -240,9 +278,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [activityLogs, logSeverity, logSearch]);
 
-  const filteredUsers = useMemo(() => {
+  const filterAndSortUsers = (predicate: (u: UserProfile) => boolean) => {
     return users
       .filter((u) => {
+        if (!predicate(u)) return false;
         if (userFilterStatus !== 'all' && u.status !== userFilterStatus) return false;
         if (userSearch.trim()) {
           const q = userSearch.toLowerCase();
@@ -250,7 +289,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             u.fullName.toLowerCase().includes(q) ||
             u.email.toLowerCase().includes(q) ||
             u.requestedStudentName.toLowerCase().includes(q) ||
-            u.requestedClass.toLowerCase().includes(q)
+            u.requestedClass.toLowerCase().includes(q) ||
+            u.assignedClasses.join(' ').toLowerCase().includes(q) ||
+            (u.nipOrId || '').toLowerCase().includes(q)
           );
         }
         return true;
@@ -260,7 +301,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         if (b.status === 'pending' && a.status !== 'pending') return 1;
         return a.fullName.localeCompare(b.fullName);
       });
-  }, [users, userFilterStatus, userSearch]);
+  };
+
+  const filteredParents = useMemo(
+    () => filterAndSortUsers(isParentUser),
+    [users, userFilterStatus, userSearch]
+  );
+  const filteredTeachers = useMemo(
+    () => filterAndSortUsers(isTeacherUser),
+    [users, userFilterStatus, userSearch]
+  );
+  const filteredStaff = useMemo(
+    () => filterAndSortUsers(isStaffUser),
+    [users, userFilterStatus, userSearch]
+  );
 
   const filteredStudents = useMemo(() => {
     return students
@@ -344,12 +398,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const openAddUserModal = () => {
+  const openAddUserModal = (
+    defaultRole: 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin' = 'orangtua'
+  ) => {
     setNewFullName('');
     setNewEmail('');
-    setNewRole('orangtua');
+    setNewRole(defaultRole);
     setNewStatus('verified');
-    setNewClasses(['1A']);
+    setNewClasses(defaultRole === 'orangtua' || defaultRole === 'guru' ? ['1A'] : []);
     setNewStudentId('');
     setNewStudentName('');
     setNewRelationship('Orang Tua/Wali');
@@ -721,7 +777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Navigation Tabs */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 no-print">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4 no-print">
         <div>
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <span>{isSuperAdmin ? 'Console Superadmin Sekolah' : 'Console Admin Sekolah'}</span>
@@ -737,9 +793,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {[
             { id: 'monitoring', label: 'Monitoring Real-Time', icon: Activity },
             {
-              id: 'users',
-              label: `Pengguna & Verifikasi${stats.pendingCount > 0 ? ` (${stats.pendingCount})` : ''}`,
+              id: 'parents',
+              label: `Orang Tua (${stats.parentsCount})${
+                stats.pendingParentsCount > 0 ? ` · ${stats.pendingParentsCount} Menunggu` : ''
+              }`,
               icon: UserCheck,
+            },
+            {
+              id: 'teachers',
+              label: `Guru (${stats.teachersCount})${
+                stats.pendingTeachersCount > 0 ? ` · ${stats.pendingTeachersCount} Verifikasi` : ''
+              }`,
+              icon: GraduationCap,
+            },
+            {
+              id: 'staff',
+              label: `Admin & Kepsek (${stats.staffCount})${
+                stats.pendingStaffCount > 0 ? ` · ${stats.pendingStaffCount} Verifikasi` : ''
+              }`,
+              icon: ShieldCheck,
             },
             { id: 'students', label: 'Siswa & Kelas', icon: Users },
             { id: 'assessments', label: 'Audit Penilaian', icon: FileCheck2 },
@@ -896,148 +968,212 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* TAB 2: USERS & VERIFICATION */}
-      {activeTab === 'users' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Verifikasi Pengguna Baru & Manajemen Seluruh Akun
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isSuperAdmin
-                  ? 'Superadmin dapat memverifikasi, mengubah peran, kelas, nama siswa, maupun menghapus akun pengguna.'
-                  : 'Admin berhak memverifikasi, mengubah peran, kelas, nama siswa, maupun menolak akun yang tidak sesuai.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Cari nama, email, kelas..."
-                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
-                />
-              </div>
-              <select
-                value={userFilterStatus}
-                onChange={(e) => setUserFilterStatus(e.target.value as 'all' | VerificationStatus)}
-                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="all">Semua Status</option>
-                <option value="pending">Menunggu Verifikasi</option>
-                <option value="verified">Terverifikasi</option>
-                <option value="rejected">Ditolak</option>
-              </select>
-              <button
-                type="button"
-                onClick={openAddUserModal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] whitespace-nowrap shrink-0"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                Tambah Pengguna
-              </button>
-            </div>
-          </div>
+      {/* TAB 2A/2B/2C: ORANG TUA, GURU, DAN ADMIN & KEPSEK */}
+      {(activeTab === 'parents' || activeTab === 'teachers' || activeTab === 'staff') && (() => {
+        const isParentTab = activeTab === 'parents';
+        const isTeacherTab = activeTab === 'teachers';
+        const list = isParentTab
+          ? filteredParents
+          : isTeacherTab
+          ? filteredTeachers
+          : filteredStaff;
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <th className="py-2.5 px-4">Nama & Email</th>
-                  <th className="py-2.5 px-4">Peran</th>
-                  <th className="py-2.5 px-4">Kelas</th>
-                  <th className="py-2.5 px-4">Nama Siswa / Kode</th>
-                  <th className="py-2.5 px-4">Status Verifikasi</th>
-                  <th className="py-2.5 px-4 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 text-xs">
-                {filteredUsers.map((u) => (
-                  <tr key={u.uid} className={u.status === 'pending' ? 'bg-amber-50/40' : 'hover:bg-slate-50'}>
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-slate-900">{u.fullName}</p>
-                      <p className="font-mono text-slate-500">{u.email}</p>
-                      {u.uid.startsWith('pre_') && (
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          Ditambahkan Admin · Menunggu login Google pertama
-                        </p>
+        const heading = isParentTab
+          ? 'Manajemen Akun Orang Tua / Wali'
+          : isTeacherTab
+          ? 'Verifikasi & Manajemen Akun Guru Kelas'
+          : 'Manajemen Akun Admin & Kepala Sekolah';
+
+        const subtitle = isParentTab
+          ? isSuperAdmin
+            ? 'Kelola akun orang tua/wali, kelas anak, penautan nama siswa, maupun penghapusan akun.'
+            : 'Kelola akun orang tua/wali, kelas anak, dan penautan nama siswa.'
+          : isTeacherTab
+          ? isSuperAdmin
+            ? 'Verifikasi pendaftaran guru baru, atur kelas yang diampu, kode guru, maupun hapus akun guru.'
+            : 'Verifikasi pendaftaran guru baru, atur kelas yang diampu, serta perbarui data guru.'
+          : isSuperAdmin
+          ? 'Kelola hak akses Kepala Sekolah dan Admin pengelola Kebopkrian.'
+          : 'Daftar akun Kepala Sekolah dan Admin pengelola Kebopkrian.';
+
+        const addButtonLabel = isParentTab
+          ? 'Tambah Orang Tua'
+          : isTeacherTab
+          ? 'Tambah Guru'
+          : 'Tambah Admin / Kepsek';
+
+        const defaultAddRole = isParentTab
+          ? 'orangtua'
+          : isTeacherTab
+          ? 'guru'
+          : 'kepala_sekolah';
+
+        const searchPlaceholder = isParentTab
+          ? 'Cari nama orang tua, siswa, kelas...'
+          : isTeacherTab
+          ? 'Cari nama guru, email, kelas, NIP...'
+          : 'Cari nama admin / kepala sekolah...';
+
+        const emptyText = isParentTab
+          ? 'Belum ada data akun Orang Tua / Wali yang sesuai filter.'
+          : isTeacherTab
+          ? 'Belum ada data akun Guru Kelas yang sesuai filter.'
+          : 'Belum ada data akun Admin atau Kepala Sekolah yang sesuai filter.';
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">{heading}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder={searchPlaceholder}
+                    className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
+                  />
+                </div>
+                <select
+                  value={userFilterStatus}
+                  onChange={(e) => setUserFilterStatus(e.target.value as 'all' | VerificationStatus)}
+                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="all">Semua Status</option>
+                  <option value="pending">Menunggu Verifikasi</option>
+                  <option value="verified">Terverifikasi</option>
+                  <option value="rejected">Ditolak</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => openAddUserModal(defaultAddRole)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] whitespace-nowrap shrink-0"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  {addButtonLabel}
+                </button>
+              </div>
+            </div>
+
+            {list.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">{emptyText}</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-4">Nama & Email</th>
+                      <th className="py-2.5 px-4">{isParentTab ? 'Hubungan' : 'Peran'}</th>
+                      {activeTab !== 'staff' && (
+                        <th className="py-2.5 px-4">
+                          {isTeacherTab ? 'Kelas Diampu' : 'Kelas Anak'}
+                        </th>
                       )}
-                    </td>
-                    <td className="py-3 px-4 font-medium text-slate-800">
-                      {u.role === 'pending'
-                        ? `Pengajuan: ${
-                            u.requestedRole === 'guru'
-                              ? 'Guru'
-                              : u.requestedRole === 'kepala_sekolah'
-                              ? 'Kepala Sekolah'
-                              : 'Orang Tua'
-                          }`
-                        : u.role === 'guru'
-                        ? 'Guru Kelas'
-                        : u.role === 'orangtua'
-                        ? 'Orang Tua/Wali'
-                        : u.role === 'kepala_sekolah'
-                        ? 'Kepala Sekolah'
-                        : u.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-                        ? 'Superadmin'
-                        : 'Admin'}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-700">
-                      {u.assignedClasses.length > 0
-                        ? u.assignedClasses.join(', ')
-                        : u.requestedClass || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">
-                      {u.requestedStudentName || u.nipOrId || '—'}
-                    </td>
-                    <td className="py-3 px-4 font-semibold">
-                      {u.status === 'verified' ? (
-                        <span className="text-emerald-700">Terverifikasi</span>
-                      ) : u.status === 'pending' ? (
-                        <span className="text-amber-700">Menunggu Verifikasi</span>
-                      ) : (
-                        <span className="text-red-700">Ditolak</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="inline-flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEditUserModal(u)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-md hover:bg-[#142847] whitespace-nowrap"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          {u.status === 'pending' ? 'Verifikasi / Edit' : 'Edit Pengguna'}
-                        </button>
-                        {isSuperAdmin &&
-                          u.uid !== adminProfile.uid &&
-                          u.email.trim().toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && (
+                      <th className="py-2.5 px-4">
+                        {isParentTab ? 'Nama Siswa' : 'NIP / Kode'}
+                      </th>
+                      <th className="py-2.5 px-4">Status Verifikasi</th>
+                      <th className="py-2.5 px-4 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {list.map((u) => (
+                      <tr
+                        key={u.uid}
+                        className={u.status === 'pending' ? 'bg-amber-50/40' : 'hover:bg-slate-50'}
+                      >
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-slate-900">{u.fullName}</p>
+                          <p className="font-mono text-slate-500">{u.email}</p>
+                          {u.uid.startsWith('pre_') && (
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              Ditambahkan Admin · Menunggu login Google pertama
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-800">
+                          {isParentTab
+                            ? u.relationship || 'Orang Tua/Wali'
+                            : u.role === 'pending'
+                            ? `Pengajuan: ${
+                                u.requestedRole === 'guru'
+                                  ? 'Guru'
+                                  : u.requestedRole === 'kepala_sekolah'
+                                  ? 'Kepala Sekolah'
+                                  : 'Admin'
+                              }`
+                            : u.role === 'guru'
+                            ? 'Guru Kelas'
+                            : u.role === 'kepala_sekolah'
+                            ? 'Kepala Sekolah'
+                            : u.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+                            ? 'Superadmin'
+                            : 'Admin'}
+                        </td>
+                        {activeTab !== 'staff' && (
+                          <td className="py-3 px-4 font-mono text-slate-700">
+                            {u.assignedClasses.length > 0
+                              ? u.assignedClasses.join(', ')
+                              : u.requestedClass || '—'}
+                          </td>
+                        )}
+                        <td className="py-3 px-4 text-slate-700">
+                          {isParentTab
+                            ? u.requestedStudentName || '—'
+                            : u.nipOrId || '—'}
+                        </td>
+                        <td className="py-3 px-4 font-semibold">
+                          {u.status === 'verified' ? (
+                            <span className="text-emerald-700">Terverifikasi</span>
+                          ) : u.status === 'pending' ? (
+                            <span className="text-amber-700">Menunggu Verifikasi</span>
+                          ) : (
+                            <span className="text-red-700">Ditolak</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                setDeleteUserTarget(u);
-                                setDeleteUserReason('');
-                                setDeleteUserError('');
-                              }}
-                              title="Hapus Pengguna (Hak Akses Superadmin)"
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 whitespace-nowrap"
+                              onClick={() => openEditUserModal(u)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-md hover:bg-[#142847] whitespace-nowrap"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Hapus
+                              <Edit3 className="w-3.5 h-3.5" />
+                              {u.status === 'pending' ? 'Verifikasi / Edit' : 'Edit Pengguna'}
                             </button>
-                          )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                            {isSuperAdmin &&
+                              u.uid !== adminProfile.uid &&
+                              u.email.trim().toLowerCase() !==
+                                BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteUserTarget(u);
+                                    setDeleteUserReason('');
+                                    setDeleteUserError('');
+                                  }}
+                                  title="Hapus Pengguna (Hak Akses Superadmin)"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 whitespace-nowrap"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Hapus
+                                </button>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 3: STUDENTS & CLASSES */}
       {activeTab === 'students' && (
