@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
   computeChecklistSummary,
   DEFAULT_CATEGORIES,
   DEFAULT_CLASSES,
@@ -42,6 +43,7 @@ import {
   ensureLatestDefaultRubric,
   normalizeClassId,
   saveDailyAssessment,
+  superAdminDeleteUser,
   syncAllClassRosters,
 } from '../services/firestoreService';
 import {
@@ -116,6 +118,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newNipOrId, setNewNipOrId] = useState('');
   const [addUserError, setAddUserError] = useState('');
   const [creatingUser, setCreatingUser] = useState(false);
+
+  // Superadmin delete user modal state
+  const isSuperAdmin =
+    adminProfile.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfile | null>(null);
+  const [deleteUserReason, setDeleteUserReason] = useState('');
+  const [deleteUserError, setDeleteUserError] = useState('');
+  const [deletingUser, setDeletingUser] = useState(false);
 
   // Students tab state
   const [studentClassFilter, setStudentClassFilter] = useState<string>('ALL');
@@ -383,6 +393,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAddUserError(err instanceof Error ? err.message : 'Gagal menambahkan pengguna baru.');
     } finally {
       setCreatingUser(false);
+    }
+  };
+
+  const handleConfirmDeleteUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteUserTarget || !isSuperAdmin) return;
+    setDeletingUser(true);
+    setDeleteUserError('');
+    try {
+      await superAdminDeleteUser({
+        adminUid: adminProfile.uid,
+        adminEmail: adminProfile.email,
+        adminName: adminProfile.fullName,
+        targetUser: deleteUserTarget,
+        reason: deleteUserReason,
+        allUsers: users,
+      });
+      const deletedName = deleteUserTarget.fullName;
+      setDeleteUserTarget(null);
+      setDeleteUserReason('');
+      showToast(`Akun pengguna ${deletedName} berhasil dihapus oleh Superadmin.`);
+    } catch (err) {
+      setDeleteUserError(
+        err instanceof Error ? err.message : 'Gagal menghapus pengguna. Silakan coba lagi.'
+      );
+    } finally {
+      setDeletingUser(false);
     }
   };
 
@@ -687,7 +724,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 no-print">
         <div>
           <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span>Console Admin Sekolah</span>
+            <span>{isSuperAdmin ? 'Console Superadmin Sekolah' : 'Console Admin Sekolah'}</span>
             <span aria-hidden="true">·</span>
             <span>SD BOPKRI Gondolayu</span>
           </div>
@@ -868,7 +905,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 Verifikasi Pengguna Baru & Manajemen Seluruh Akun
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Admin berhak memverifikasi, mengubah peran, kelas, nama siswa, maupun menolak akun yang tidak sesuai.
+                {isSuperAdmin
+                  ? 'Superadmin dapat memverifikasi, mengubah peran, kelas, nama siswa, maupun menghapus akun pengguna.'
+                  : 'Admin berhak memverifikasi, mengubah peran, kelas, nama siswa, maupun menolak akun yang tidak sesuai.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -942,6 +981,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         ? 'Orang Tua/Wali'
                         : u.role === 'kepala_sekolah'
                         ? 'Kepala Sekolah'
+                        : u.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+                        ? 'Superadmin'
                         : 'Admin'}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-700">
@@ -962,14 +1003,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEditUserModal(u)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-md hover:bg-[#142847] whitespace-nowrap"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        {u.status === 'pending' ? 'Verifikasi / Edit' : 'Edit Pengguna'}
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditUserModal(u)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1B365D] rounded-md hover:bg-[#142847] whitespace-nowrap"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          {u.status === 'pending' ? 'Verifikasi / Edit' : 'Edit Pengguna'}
+                        </button>
+                        {isSuperAdmin &&
+                          u.uid !== adminProfile.uid &&
+                          u.email.trim().toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteUserTarget(u);
+                                setDeleteUserReason('');
+                                setDeleteUserError('');
+                              }}
+                              title="Hapus Pengguna (Hak Akses Superadmin)"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-200 rounded-md hover:bg-red-50 whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Hapus
+                            </button>
+                          )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -2131,6 +2191,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800"
                 >
                   Hapus Permanen
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM DELETE USER (SUPERADMIN ONLY) */}
+      {deleteUserTarget && isSuperAdmin && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-6 h-6 text-red-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">Hapus Akun Pengguna?</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Anda akan menghapus akses akun <strong>{deleteUserTarget.fullName}</strong> (
+                  <span className="font-mono">{deleteUserTarget.email}</span>) dengan peran{' '}
+                  <strong>{deleteUserTarget.role}</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1">
+              <p className="font-semibold">Dampak Penghapusan (Hak Akses Superadmin):</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                <li>Profil pengguna, hak akses peran, dan undangan email terkait dihapus permanen.</li>
+                <li>Jika akun berstatus Guru Kelas, penugasan guru pada kelas dan siswa akan dilepas otomatis.</li>
+                <li>Jika akun berstatus Orang Tua, tautan orang tua pada siswa dilepas (data siswa &amp; riwayat observasi tetap tersimpan).</li>
+              </ul>
+            </div>
+
+            {deleteUserError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                {deleteUserError}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmDeleteUser} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Alasan Penghapusan (opsional)
+                </label>
+                <input
+                  type="text"
+                  value={deleteUserReason}
+                  onChange={(e) => setDeleteUserReason(e.target.value)}
+                  maxLength={300}
+                  placeholder="Contoh: Akun ganda atau sudah tidak aktif"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  disabled={deletingUser}
+                  onClick={() => setDeleteUserTarget(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={deletingUser}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {deletingUser ? 'Menghapus...' : 'Hapus Pengguna Permanen'}
                 </button>
               </div>
             </form>

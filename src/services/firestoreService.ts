@@ -913,6 +913,101 @@ export async function adminCreateUser(params: {
   }
 }
 
+export async function superAdminDeleteUser(params: {
+  adminUid: string;
+  adminEmail: string;
+  adminName: string;
+  targetUser: UserProfile;
+  reason?: string;
+  allUsers: UserProfile[];
+}) {
+  const normalizedActorEmail = (params.adminEmail || '').trim().toLowerCase();
+  if (normalizedActorEmail !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('Hanya Superadmin yang memiliki hak akses untuk menghapus pengguna.');
+  }
+
+  const normalizedTargetEmail = (params.targetUser.email || '').trim().toLowerCase();
+  if (
+    params.targetUser.uid === params.adminUid ||
+    normalizedTargetEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+  ) {
+    throw new Error('Akun Superadmin utama tidak dapat dihapus.');
+  }
+
+  const path = `users/${params.targetUser.uid}`;
+  try {
+    const adminRef = doc(db, 'admins', params.targetUser.uid);
+    const adminSnap = await getDoc(adminRef);
+    if (adminSnap.exists()) {
+      await deleteDoc(adminRef);
+    }
+
+    const principalRef = doc(db, 'principals', params.targetUser.uid);
+    const principalSnap = await getDoc(principalRef);
+    if (principalSnap.exists()) {
+      await deleteDoc(principalRef);
+    }
+
+    const linkedStudentsSnap = await getDocs(
+      query(collection(db, 'students'), where('parentUid', '==', params.targetUser.uid))
+    );
+    const affectedClasses = new Set<string>();
+    for (const sDoc of linkedStudentsSnap.docs) {
+      const sData = sDoc.data() as Student;
+      await updateDoc(sDoc.ref, {
+        parentUid: '',
+        parentName: 'Belum Terhubung',
+        relationship: 'Orang Tua/Wali',
+        updatedAt: serverTimestamp(),
+      });
+      await syncStudentParentUidOnRecords(sDoc.id, '', 'Belum Terhubung');
+      if (sData.classId) {
+        affectedClasses.add(sData.classId);
+      }
+    }
+
+    for (const cid of affectedClasses) {
+      await syncClassRosterFromStudents(cid);
+    }
+
+    const remainingUsers = params.allUsers.filter((u) => u.uid !== params.targetUser.uid);
+    if (
+      params.targetUser.role === 'guru' ||
+      (params.targetUser.assignedClasses && params.targetUser.assignedClasses.length > 0)
+    ) {
+      await syncClassTeacherAssignments(remainingUsers);
+    }
+
+    if (normalizedTargetEmail) {
+      const inviteKey = emailToInviteKey(normalizedTargetEmail);
+      const inviteRef = doc(db, 'email_invites', inviteKey);
+      const inviteSnap = await getDoc(inviteRef);
+      if (inviteSnap.exists()) {
+        await deleteDoc(inviteRef);
+      }
+    }
+
+    await deleteDoc(doc(db, 'users', params.targetUser.uid));
+
+    const cleanReason = clampStr(params.reason, VALIDATION_LIMITS.REASON_MAX);
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: params.targetUser.assignedClasses.join(', '),
+      actionType: 'USER_DELETED_BY_SUPERADMIN',
+      targetType: 'user',
+      targetId: params.targetUser.uid,
+      summary: `Superadmin menghapus akun ${params.targetUser.fullName} (${params.targetUser.email}, peran: ${params.targetUser.role}).${
+        cleanReason ? ` Alasan: ${cleanReason}` : ''
+      }`,
+      severity: 'warning',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export async function checkAndClaimEmailInvite(firebaseUser: {
   uid: string;
   email: string | null;

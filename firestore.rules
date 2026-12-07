@@ -16,7 +16,7 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isEmailVerified() && request.auth.token.email == 'bogotaacademiccenter@gmail.com';
+      return isEmailVerified() && request.auth.token.email.lower() == 'bogotaacademiccenter@gmail.com';
     }
 
     function isAdmin() {
@@ -308,7 +308,7 @@ service cloud.firestore {
         )
       );
       allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin() && uid != request.auth.uid && (resource == null || existing().email.lower() != 'bogotaacademiccenter@gmail.com');
     }
 
     // 1b. Principals Collection (Kepala Sekolah)
@@ -333,7 +333,7 @@ service cloud.firestore {
         )
       );
       allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin() && uid != request.auth.uid;
     }
 
     // 2. Users Collection (PII Isolated to Owner & Admin)
@@ -387,7 +387,11 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(uid) && (
-        (isAdmin() && uid != request.auth.uid) ||
+        (
+          isBootstrappedAdmin() &&
+          uid != request.auth.uid &&
+          (resource == null || existing().email.lower() != 'bogotaacademiccenter@gmail.com')
+        ) ||
         (
           isEmailVerified() &&
           uid.matches('^pre_.*') &&
@@ -432,7 +436,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(inviteKey) && isAdmin();
+      allow delete: if isValidId(inviteKey) && isBootstrappedAdmin();
     }
 
     // 3. Classes Collection (Non-PII school catalog)
