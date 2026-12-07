@@ -6,7 +6,7 @@ import {
   signOut,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { LogOut } from 'lucide-react';
+import { BookOpen, LayoutDashboard, LogOut } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -42,6 +42,7 @@ import {
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthPortal } from './components/AuthPortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ManualBook, ManualRoleTab } from './components/ManualBook';
 import { ParentDashboard } from './components/ParentDashboard';
 import { PrincipalDashboard } from './components/PrincipalDashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
@@ -54,6 +55,7 @@ function MainApp() {
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [activePage, setActivePage] = useState<'dashboard' | 'manual'>('dashboard');
 
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [rubric, setRubric] = useState<RubricConfig>({
@@ -262,6 +264,7 @@ function MainApp() {
   };
 
   const handleLogout = async () => {
+    setActivePage('dashboard');
     await signOut(auth);
   };
 
@@ -301,15 +304,22 @@ function MainApp() {
       ? `Guru Kelas (${userProfile.assignedClasses.join(', ') || '-'})`
       : `Orang Tua/Wali (${userProfile.assignedClasses[0] || '-'})`;
 
+  const defaultManualRole: ManualRoleTab =
+    userProfile.role === 'guru'
+      ? 'guru'
+      : userProfile.role === 'kepala_sekolah'
+      ? 'kepala_sekolah'
+      : 'orangtua';
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Bar Contract: 3 zones */}
-      <header className="bg-white border-b border-slate-200 px-6 lg:px-10 py-3.5 flex items-center justify-between gap-8 no-print">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-10 py-3.5 flex items-center justify-between gap-4 no-print">
         <span className="font-display text-lg font-bold tracking-tight text-[#1B365D] whitespace-nowrap shrink-0">
           SD BOPKRI Gondolayu
         </span>
 
-        <div className="hidden md:flex items-center gap-4 text-xs text-slate-600 truncate">
+        <div className="hidden lg:flex items-center gap-3 text-xs text-slate-600 truncate">
           <span className="font-semibold text-slate-900 truncate">{userProfile.fullName}</span>
           <span aria-hidden="true">·</span>
           <span className="whitespace-nowrap">{roleDisplay}</span>
@@ -317,58 +327,98 @@ function MainApp() {
           <span className="font-mono text-slate-500 truncate">{userProfile.email}</span>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <nav
+            aria-label="Menu Utama"
+            className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+          >
+            <button
+              type="button"
+              onClick={() => setActivePage('dashboard')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activePage === 'dashboard'
+                  ? 'bg-white text-[#1B365D] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Dasbor</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePage('manual')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activePage === 'manual'
+                  ? 'bg-white text-[#1B365D] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Manual Book</span>
+            </button>
+          </nav>
+
           <button
             type="button"
             onClick={handleLogout}
             className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Keluar
+            <span className="hidden sm:inline">Keluar</span>
           </button>
         </div>
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8">
-        {userProfile.role === 'admin' && (
-          <AdminDashboard
-            adminProfile={userProfile}
-            users={allUsers}
-            classes={classes}
-            students={students}
-            assessments={assessments}
-            reflections={reflections}
+        {activePage === 'manual' ? (
+          <ManualBook
+            defaultRole={defaultManualRole}
             rubric={rubric}
-            activityLogs={activityLogs}
+            onBack={() => setActivePage('dashboard')}
           />
-        )}
-        {userProfile.role === 'kepala_sekolah' && (
-          <PrincipalDashboard
-            profile={userProfile}
-            classes={classes}
-            students={students}
-            assessments={assessments}
-            reflections={reflections}
-            rubric={rubric}
-          />
-        )}
-        {userProfile.role === 'guru' && (
-          <TeacherDashboard
-            profile={userProfile}
-            students={students}
-            assessments={assessments}
-            reflections={reflections}
-            rubric={rubric}
-          />
-        )}
-        {userProfile.role === 'orangtua' && (
-          <ParentDashboard
-            profile={userProfile}
-            students={students}
-            assessments={assessments}
-            reflections={reflections}
-            rubric={rubric}
-          />
+        ) : (
+          <>
+            {userProfile.role === 'admin' && (
+              <AdminDashboard
+                adminProfile={userProfile}
+                users={allUsers}
+                classes={classes}
+                students={students}
+                assessments={assessments}
+                reflections={reflections}
+                rubric={rubric}
+                activityLogs={activityLogs}
+              />
+            )}
+            {userProfile.role === 'kepala_sekolah' && (
+              <PrincipalDashboard
+                profile={userProfile}
+                classes={classes}
+                students={students}
+                assessments={assessments}
+                reflections={reflections}
+                rubric={rubric}
+              />
+            )}
+            {userProfile.role === 'guru' && (
+              <TeacherDashboard
+                profile={userProfile}
+                students={students}
+                assessments={assessments}
+                reflections={reflections}
+                rubric={rubric}
+              />
+            )}
+            {userProfile.role === 'orangtua' && (
+              <ParentDashboard
+                profile={userProfile}
+                students={students}
+                assessments={assessments}
+                reflections={reflections}
+                rubric={rubric}
+              />
+            )}
+          </>
         )}
       </main>
 

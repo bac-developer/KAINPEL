@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
+  BookOpen,
   Clock,
   LogOut,
   MailCheck,
@@ -8,6 +9,7 @@ import {
   UserPlus,
   XCircle,
 } from 'lucide-react';
+import { ManualBook } from './ManualBook';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
@@ -57,6 +59,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
+  const [showManualBook, setShowManualBook] = useState(false);
 
   useEffect(() => {
     if (firebaseUser?.displayName && !fullName) {
@@ -178,6 +181,37 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     }
   };
 
+  if (showManualBook) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col">
+        <header className="bg-white border-b border-slate-200 px-6 lg:px-12 py-4 flex items-center justify-between gap-4 no-print">
+          <span className="font-display text-lg font-bold tracking-tight text-[#1B365D] whitespace-nowrap shrink-0">
+            SD BOPKRI Gondolayu
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowManualBook(false)}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0"
+          >
+            Kembali ke Halaman Masuk
+          </button>
+        </header>
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8">
+          <ManualBook
+            defaultRole={
+              userProfile?.requestedRole === 'guru'
+                ? 'guru'
+                : requestedRole === 'guru'
+                ? 'guru'
+                : 'orangtua'
+            }
+            onBack={() => setShowManualBook(false)}
+          />
+        </main>
+      </div>
+    );
+  }
+
   // Email verification guard when signed in with Email/Password before verification
   if (firebaseUser && !firebaseUser.emailVerified) {
     return (
@@ -289,13 +323,23 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           <span className="font-display text-lg font-bold tracking-tight text-[#1B365D] whitespace-nowrap shrink-0">
             SD BOPKRI Gondolayu
           </span>
-          <button
-            onClick={onLogout}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-            Keluar
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowManualBook(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B365D] bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Manual Book
+            </button>
+            <button
+              onClick={onLogout}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 flex items-center justify-center p-6">
@@ -507,7 +551,15 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           </a>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowManualBook(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B365D] bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            Manual Book
+          </button>
           {firebaseUser ? (
             <button
               onClick={onLogout}
