@@ -278,7 +278,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [activityLogs, logSeverity, logSearch]);
 
-  const filterAndSortUsers = (predicate: (u: UserProfile) => boolean) => {
+  const compareClassIds = (a: string, b: string): number => {
+    const cleanA = a.trim().toUpperCase();
+    const cleanB = b.trim().toUpperCase();
+    if (!cleanA && !cleanB) return 0;
+    if (!cleanA) return 1;
+    if (!cleanB) return -1;
+
+    const matchA = cleanA.match(/^(\d+)\s*(.*)$/);
+    const matchB = cleanB.match(/^(\d+)\s*(.*)$/);
+    if (matchA && matchB) {
+      const gradeDiff = Number(matchA[1]) - Number(matchB[1]);
+      if (gradeDiff !== 0) return gradeDiff;
+      return matchA[2].localeCompare(matchB[2], 'id', { numeric: true });
+    }
+    if (matchA) return -1;
+    if (matchB) return 1;
+    return cleanA.localeCompare(cleanB, 'id', { numeric: true });
+  };
+
+  const getSortedUserClasses = (u: UserProfile): string[] => {
+    const raw =
+      u.assignedClasses.length > 0
+        ? u.assignedClasses
+        : u.requestedClass
+        ? [u.requestedClass]
+        : [];
+    return [...raw].filter(Boolean).sort(compareClassIds);
+  };
+
+  const filterAndSortUsers = (
+    predicate: (u: UserProfile) => boolean,
+    sortByClassAsc = false
+  ) => {
     return users
       .filter((u) => {
         if (!predicate(u)) return false;
@@ -297,9 +329,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return true;
       })
       .sort((a, b) => {
+        if (sortByClassAsc) {
+          const classA = getSortedUserClasses(a)[0] || '';
+          const classB = getSortedUserClasses(b)[0] || '';
+          const classCmp = compareClassIds(classA, classB);
+          if (classCmp !== 0) return classCmp;
+        }
         if (a.status === 'pending' && b.status !== 'pending') return -1;
         if (b.status === 'pending' && a.status !== 'pending') return 1;
-        return a.fullName.localeCompare(b.fullName);
+        return a.fullName.localeCompare(b.fullName, 'id');
       });
   };
 
@@ -308,7 +346,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     [users, userFilterStatus, userSearch]
   );
   const filteredTeachers = useMemo(
-    () => filterAndSortUsers(isTeacherUser),
+    () => filterAndSortUsers(isTeacherUser, true),
     [users, userFilterStatus, userSearch]
   );
   const filteredStaff = useMemo(
@@ -1116,9 +1154,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                         {activeTab !== 'staff' && (
                           <td className="py-3 px-4 font-mono text-slate-700">
-                            {u.assignedClasses.length > 0
-                              ? u.assignedClasses.join(', ')
-                              : u.requestedClass || '—'}
+                            {(() => {
+                              const sortedClasses = getSortedUserClasses(u);
+                              return sortedClasses.length > 0 ? sortedClasses.join(', ') : '—';
+                            })()}
                           </td>
                         )}
                         <td className="py-3 px-4 text-slate-700">
