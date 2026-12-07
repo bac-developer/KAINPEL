@@ -2,8 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import {
   Clock,
-  Eye,
-  EyeOff,
   LogOut,
   MailCheck,
   RefreshCw,
@@ -26,7 +24,6 @@ interface AuthPortalProps {
   authLoading: boolean;
   authError: string;
   onGoogleLogin: () => Promise<FirebaseUser | null>;
-  onEmailLogin: (email: string, password: string) => Promise<FirebaseUser | null>;
   onSendVerificationEmail: () => Promise<void>;
   onReloadVerification: () => Promise<boolean>;
   onLogout: () => Promise<void>;
@@ -39,15 +36,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   authLoading,
   authError,
   onGoogleLogin,
-  onEmailLogin,
   onSendVerificationEmail,
   onReloadVerification,
   onLogout,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState('');
   const [verifyError, setVerifyError] = useState('');
   const [verifyBusy, setVerifyBusy] = useState(false);
@@ -183,16 +176,6 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleEmailPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
-    if (!loginEmail.trim() || !loginPassword) {
-      setFormError('Masukkan email dan kata sandi Anda.');
-      return;
-    }
-    await onEmailLogin(loginEmail, loginPassword);
   };
 
   // Email verification guard when signed in with Email/Password before verification
@@ -483,7 +466,13 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   disabled={submitting}
                   className="w-full py-2.5 px-4 bg-[#1B365D] text-white text-sm font-medium rounded-lg hover:bg-[#142847] disabled:opacity-50 transition-colors"
                 >
-                  {submitting ? 'Mengirim ulang...' : 'Kirim Ulang Pengajuan Verifikasi'}
+                  {submitting
+                    ? requestedRole === 'orangtua'
+                      ? 'Mengaktifkan akun...'
+                      : 'Mengirim ulang...'
+                    : requestedRole === 'orangtua'
+                    ? 'Simpan & Masuk Sekarang'
+                    : 'Kirim Ulang Pengajuan Verifikasi'}
                 </button>
               </form>
             )}
@@ -635,10 +624,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                 <div className="mb-5 pb-4 border-b border-slate-200">
                   <p className="text-xs font-medium text-[#1B365D]">Langkah Terakhir Registrasi</p>
                   <h2 className="text-lg font-bold text-slate-900 mt-0.5">
-                    Lengkapi Profil & Peran Anda
+                    Lengkapi Profil &amp; Peran Anda
                   </h2>
                   <p className="text-xs text-slate-600 mt-1">
-                    Masuk sebagai <span className="font-mono text-slate-800">{firebaseUser.email}</span>. Pilih peran dan kelas agar Admin dapat memverifikasi akses Anda.
+                    Masuk sebagai <span className="font-mono text-slate-800">{firebaseUser.email}</span>. Akun Orang Tua / Wali langsung aktif otomatis; akun Guru Kelas menunggu persetujuan Admin.
                   </p>
                 </div>
               )}
@@ -648,7 +637,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Masuk ke Portal Kebopkrian</h2>
                     <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
-                      Masuk menggunakan akun Google sekolah/pribadi atau email & kata sandi yang terdaftar di SD BOPKRI Gondolayu.
+                      Masuk menggunakan akun Google yang terdaftar di SD BOPKRI Gondolayu.
                     </p>
                   </div>
 
@@ -667,64 +656,6 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     <span>{authLoading ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
                   </button>
 
-                  <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-slate-200" />
-                    <span className="shrink mx-3 text-xs text-slate-400">
-                      atau masuk dengan Email & Kata Sandi
-                    </span>
-                    <div className="flex-grow border-t border-slate-200" />
-                  </div>
-
-                  <form onSubmit={handleEmailPasswordSubmit} className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Email
-                      </label>
-                      <input
-                        type="email"
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        placeholder="nama@admin.sd.belajar.id"
-                        className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Kata Sandi
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          placeholder="Masukkan kata sandi"
-                          className="w-full pl-3 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B365D]/20 focus:border-[#1B365D]"
-                          required
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((prev) => !prev)}
-                          aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                        >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="w-full py-2.5 px-4 bg-white text-[#1B365D] border border-[#1B365D] text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50"
-                    >
-                      {authLoading ? 'Memverifikasi...' : 'Masuk dengan Email'}
-                    </button>
-                  </form>
-
                   <p className="text-xs text-slate-500 text-center">
                     Belum terdaftar?{' '}
                     <button
@@ -732,7 +663,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                       onClick={() => setMode('register')}
                       className="font-semibold text-[#1B365D] hover:underline"
                     >
-                      Ajukan registrasi akun baru
+                      Daftar pengguna baru
                     </button>
                   </p>
                 </div>
@@ -744,7 +675,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                       Registrasi Pengguna Baru
                     </h2>
                     <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                      Hubungkan akun Google Anda terlebih dahulu untuk memilih peran, kelas, dan nama murid dari daftar resmi sekolah sebelum diverifikasi Admin.
+                      Hubungkan akun Google Anda terlebih dahulu untuk memilih peran, kelas, dan nama murid dari daftar resmi sekolah.
                     </p>
                   </div>
 
@@ -755,10 +686,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   )}
 
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-2 text-xs text-slate-600">
-                    <p className="font-semibold text-slate-800">Alur Pendaftaran Orang Tua & Guru:</p>
+                    <p className="font-semibold text-slate-800">Alur Pendaftaran Orang Tua &amp; Guru:</p>
                     <p>1. Hubungkan akun Google Anda (email terverifikasi otomatis).</p>
-                    <p>2. Pilih peran (Orang Tua / Guru), kelas, dan pilih nama murid dari daftar kelas.</p>
-                    <p>3. Tunggu konfirmasi Admin untuk membuka dasbor kelas.</p>
+                    <p>2. Pilih peran (Orang Tua / Wali atau Guru Kelas), kelas, dan pilih nama murid.</p>
+                    <p>3. Akun Orang Tua / Wali langsung aktif tanpa persetujuan Admin; Guru Kelas menunggu konfirmasi Admin.</p>
                   </div>
 
                   <button
@@ -801,6 +732,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                         Guru Kelas
                       </button>
                     </div>
+                    <p className="text-[11px] text-slate-500 mt-1.5">
+                      {requestedRole === 'orangtua'
+                        ? 'Akses Orang Tua / Wali langsung aktif otomatis tanpa menunggu persetujuan Admin.'
+                        : 'Akses Guru Kelas memerlukan verifikasi Admin Sekolah terlebih dahulu.'}
+                    </p>
                   </div>
 
                   <div>
@@ -937,7 +873,13 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                   >
                     <UserPlus className="w-4 h-4" />
                     <span>
-                      {submitting ? 'Menyimpan Pendaftaran...' : 'Kirim Pengajuan Verifikasi'}
+                      {submitting
+                        ? requestedRole === 'orangtua'
+                          ? 'Mengaktifkan Akun...'
+                          : 'Menyimpan Pendaftaran...'
+                        : requestedRole === 'orangtua'
+                        ? 'Daftar & Masuk Sekarang'
+                        : 'Kirim Pengajuan Verifikasi'}
                     </span>
                   </button>
                 </form>

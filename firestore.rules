@@ -352,7 +352,22 @@ service cloud.firestore {
             (
               (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'verified') ||
               (isBootstrappedPrincipal() && incoming().role == 'kepala_sekolah' && incoming().status == 'verified' && incoming().assignedClasses.size() == 0) ||
-              (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '')
+              (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '') ||
+              (
+                incoming().role == 'orangtua' &&
+                incoming().status == 'verified' &&
+                incoming().requestedRole == 'orangtua' &&
+                incoming().assignedClasses.size() == 1 &&
+                incoming().assignedClasses[0] == incoming().requestedClass &&
+                incoming().requestedClass.size() >= 1 &&
+                incoming().verifiedBy == 'auto_parent' &&
+                incoming().rejectionReason == '' &&
+                'requestedStudentId' in incoming() &&
+                incoming().requestedStudentId is string &&
+                incoming().requestedStudentId.size() >= 1 &&
+                getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.parentUid == request.auth.uid &&
+                getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.classId == incoming().requestedClass
+              )
             )
           ) ||
           (
@@ -384,6 +399,28 @@ service cloud.firestore {
             incoming().assignedClasses == existing().assignedClasses &&
             incoming().verifiedBy == existing().verifiedBy &&
             incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'requestedRole', 'requestedClass', 'requestedStudentId', 'requestedStudentName', 'relationship', 'nipOrId', 'status', 'rejectionReason', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            existing().status != 'verified' &&
+            incoming().role == 'orangtua' &&
+            incoming().status == 'verified' &&
+            incoming().requestedRole == 'orangtua' &&
+            incoming().assignedClasses.size() == 1 &&
+            incoming().assignedClasses[0] == incoming().requestedClass &&
+            incoming().requestedClass.size() >= 1 &&
+            incoming().verifiedBy == 'auto_parent' &&
+            incoming().rejectionReason == '' &&
+            'requestedStudentId' in incoming() &&
+            incoming().requestedStudentId is string &&
+            incoming().requestedStudentId.size() >= 1 &&
+            getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.parentUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.classId == incoming().requestedClass &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'role', 'requestedRole', 'status', 'assignedClasses',
+              'requestedClass', 'requestedStudentId', 'requestedStudentName',
+              'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(uid) && (
@@ -500,16 +537,41 @@ service cloud.firestore {
       allow list: if isBootstrappedAdmin() || isBootstrappedPrincipal() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
       );
-      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+      allow create: if isValidId(studentId) && isEmailVerified() && isValidStudent(incoming()) &&
         incoming().id == studentId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().parentUid == request.auth.uid &&
+            incoming().active == true &&
+            (
+              (exists(/databases/$(database)/documents/classes/$(incoming().classId)) && incoming().teacherUids == get(/databases/$(database)/documents/classes/$(incoming().classId)).data.teacherUids) ||
+              (!exists(/databases/$(database)/documents/classes/$(incoming().classId)) && incoming().teacherUids.size() == 0)
+            ) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified'
+          )
+        );
       allow update: if isValidId(studentId) && isEmailVerified() && isValidStudent(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
+          (
+            (existing().parentUid == '' || existing().parentUid == request.auth.uid) &&
+            incoming().parentUid == request.auth.uid &&
+            incoming().classId == existing().classId &&
+            incoming().studentName == existing().studentName &&
+            incoming().studentNumber == existing().studentNumber &&
+            incoming().active == existing().active &&
+            incoming().teacherUids == existing().teacherUids &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['parentUid', 'parentName', 'relationship', 'updatedAt'])
+          ) ||
           (
             exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
             get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&

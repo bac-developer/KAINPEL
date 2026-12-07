@@ -366,18 +366,121 @@ export async function registerUserProfile(params: {
   isResubmit?: boolean;
 }) {
   const path = `users/${params.uid}`;
-  const cleanStudentId = params.requestedStudentId ? sanitizeId(params.requestedStudentId) : '';
+  const cleanClass = clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX) || '1A';
+  const cleanName = clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX);
+  const cleanStudentName = clampStr(params.requestedStudentName, VALIDATION_LIMITS.NAME_MAX);
+  const cleanRel = clampStr(
+    params.relationship || (params.requestedRole === 'orangtua' ? 'Orang Tua/Wali' : 'Guru Kelas'),
+    VALIDATION_LIMITS.RELATIONSHIP_MAX
+  );
+  const cleanNip = clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX);
+  const selectedStudentId = params.requestedStudentId ? sanitizeId(params.requestedStudentId) : '';
+
   try {
+    if (params.requestedRole === 'orangtua') {
+      const targetStudentId =
+        selectedStudentId ||
+        sanitizeId(`stu_${params.uid.slice(0, 16)}_${Date.now().toString(36)}`);
+      const isLinkingExisting = Boolean(selectedStudentId);
+
+      let teacherUids: string[] = [];
+      if (!isLinkingExisting) {
+        const classSnap = await getDoc(doc(db, 'classes', cleanClass));
+        if (classSnap.exists()) {
+          const cData = classSnap.data() as ClassRoom;
+          teacherUids = Array.isArray(cData.teacherUids) ? cData.teacherUids.slice(0, 10) : [];
+        }
+      }
+
+      const batch = writeBatch(db);
+      const userRef = doc(db, 'users', params.uid);
+      const stuRef = doc(db, 'students', targetStudentId);
+
+      if (params.isResubmit) {
+        batch.update(userRef, {
+          fullName: cleanName,
+          role: 'orangtua',
+          requestedRole: 'orangtua',
+          status: 'verified',
+          assignedClasses: [cleanClass],
+          requestedClass: cleanClass,
+          requestedStudentId: targetStudentId,
+          requestedStudentName: cleanStudentName,
+          relationship: cleanRel,
+          nipOrId: cleanNip,
+          rejectionReason: '',
+          verifiedBy: 'auto_parent',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(userRef, {
+          uid: params.uid,
+          email: clampStr(params.email, VALIDATION_LIMITS.EMAIL_MAX),
+          fullName: cleanName,
+          role: 'orangtua',
+          requestedRole: 'orangtua',
+          status: 'verified',
+          assignedClasses: [cleanClass],
+          requestedClass: cleanClass,
+          requestedStudentId: targetStudentId,
+          requestedStudentName: cleanStudentName,
+          relationship: cleanRel,
+          nipOrId: cleanNip,
+          rejectionReason: '',
+          verifiedBy: 'auto_parent',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (isLinkingExisting) {
+        batch.update(stuRef, {
+          parentUid: params.uid,
+          parentName: cleanName,
+          relationship: cleanRel,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(stuRef, {
+          id: targetStudentId,
+          studentName: cleanStudentName || `Siswa (${cleanName})`,
+          studentNumber: '',
+          classId: cleanClass,
+          parentUid: params.uid,
+          parentName: cleanName,
+          relationship: cleanRel,
+          teacherUids,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+
+      await logActivity({
+        actorUid: params.uid,
+        actorName: cleanName,
+        actorRole: 'orangtua',
+        actorClass: cleanClass,
+        actionType: 'PARENT_AUTO_VERIFIED',
+        targetType: 'user',
+        targetId: params.uid,
+        summary: `Orang Tua/Wali ${cleanName} mendaftar untuk kelas ${cleanClass}${cleanStudentName ? ` (Siswa: ${cleanStudentName})` : ''} dan langsung aktif tanpa persetujuan admin.`,
+      });
+      return;
+    }
+
     const ref = doc(db, 'users', params.uid);
     if (params.isResubmit) {
       await updateDoc(ref, {
-        fullName: clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX),
+        fullName: cleanName,
         requestedRole: params.requestedRole,
-        requestedClass: clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX),
-        requestedStudentId: params.requestedRole === 'orangtua' ? cleanStudentId : '',
-        requestedStudentName: clampStr(params.requestedStudentName, VALIDATION_LIMITS.NAME_MAX),
-        relationship: clampStr(params.relationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
-        nipOrId: clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX),
+        requestedClass: cleanClass,
+        requestedStudentId: '',
+        requestedStudentName: '',
+        relationship: cleanRel,
+        nipOrId: cleanNip,
         status: 'pending',
         rejectionReason: '',
         updatedAt: serverTimestamp(),
@@ -386,16 +489,16 @@ export async function registerUserProfile(params: {
       await setDoc(ref, {
         uid: params.uid,
         email: clampStr(params.email, VALIDATION_LIMITS.EMAIL_MAX),
-        fullName: clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX),
+        fullName: cleanName,
         role: 'pending',
         requestedRole: params.requestedRole,
         status: 'pending',
         assignedClasses: [],
-        requestedClass: clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX),
-        requestedStudentId: params.requestedRole === 'orangtua' ? cleanStudentId : '',
-        requestedStudentName: clampStr(params.requestedStudentName, VALIDATION_LIMITS.NAME_MAX),
-        relationship: clampStr(params.relationship, VALIDATION_LIMITS.RELATIONSHIP_MAX),
-        nipOrId: clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX),
+        requestedClass: cleanClass,
+        requestedStudentId: '',
+        requestedStudentName: '',
+        relationship: cleanRel,
+        nipOrId: cleanNip,
         rejectionReason: '',
         verifiedBy: '',
         createdAt: serverTimestamp(),
@@ -405,15 +508,25 @@ export async function registerUserProfile(params: {
 
     await logActivity({
       actorUid: params.uid,
-      actorName: params.fullName,
+      actorName: cleanName,
       actorRole: 'pending',
-      actorClass: params.requestedClass,
+      actorClass: cleanClass,
       actionType: 'REGISTER_REQUEST',
       targetType: 'user',
       targetId: params.uid,
-      summary: `Pengajuan registrasi sebagai ${params.requestedRole === 'guru' ? 'Guru Kelas' : 'Orang Tua'} untuk kelas ${params.requestedClass}${params.requestedStudentName ? ` (Siswa: ${params.requestedStudentName})` : ''}.`,
+      summary: `Pengajuan registrasi sebagai Guru Kelas untuk kelas ${cleanClass}.`,
     });
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (
+      params.requestedRole === 'orangtua' &&
+      selectedStudentId &&
+      (rawMsg.includes('permission') || rawMsg.includes('not-found') || rawMsg.includes('no document to update'))
+    ) {
+      throw new Error(
+        'Siswa yang dipilih sudah terhubung dengan akun orang tua lain atau belum tersedia. Silakan pilih siswa lain atau pilih opsi ketik manual.'
+      );
+    }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }

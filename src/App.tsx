@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   sendEmailVerification,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   User as FirebaseUser,
@@ -191,19 +190,6 @@ function MainApp() {
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
       return `Domain "${currentHost}" belum masuk daftar Authorized Domains di Firebase Console. Admin sekolah perlu menambahkan domain ini pada menu Firebase Console > Authentication > Settings > Authorized domains.`;
     }
-    if (
-      code === 'auth/invalid-credential' ||
-      code === 'auth/wrong-password' ||
-      code === 'auth/user-not-found'
-    ) {
-      return 'Email atau kata sandi tidak cocok. Pastikan akun sudah dibuat di Firebase Authentication atau gunakan tombol Masuk dengan Google.';
-    }
-    if (code === 'auth/invalid-email') {
-      return 'Format alamat email tidak valid.';
-    }
-    if (code === 'auth/operation-not-allowed') {
-      return 'Metode login Email & Kata Sandi belum diaktifkan di Firebase Console (Authentication > Sign-in method > Email/Password).';
-    }
     if (code === 'auth/too-many-requests') {
       return 'Terlalu banyak percobaan login gagal. Silakan tunggu beberapa saat lalu coba lagi.';
     }
@@ -257,21 +243,6 @@ function MainApp() {
     }
   };
 
-  const handleEmailLogin = async (email: string, password: string): Promise<FirebaseUser | null> => {
-    setAuthError('');
-    setAuthLoading(true);
-    try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      await handleAfterSignIn(cred.user);
-      return cred.user;
-    } catch (err: unknown) {
-      setAuthError(mapAuthErrorMessage(err));
-      return null;
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   const handleSendVerificationEmail = async () => {
     if (!auth.currentUser) return;
     await sendEmailVerification(auth.currentUser);
@@ -314,7 +285,6 @@ function MainApp() {
         authLoading={authLoading}
         authError={authError}
         onGoogleLogin={handleGoogleLogin}
-        onEmailLogin={handleEmailLogin}
         onSendVerificationEmail={handleSendVerificationEmail}
         onReloadVerification={handleReloadVerification}
         onLogout={handleLogout}
