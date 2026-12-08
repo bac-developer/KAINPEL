@@ -46,6 +46,7 @@ import { ManualBook, ManualRoleTab } from './components/ManualBook';
 import { ParentDashboard } from './components/ParentDashboard';
 import { PrincipalDashboard } from './components/PrincipalDashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
+import bogotaLogo from './assets/images/logo_bogota.png';
 
 function MainApp() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -315,9 +316,17 @@ function MainApp() {
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Bar Contract: 3 zones */}
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-10 py-3.5 flex items-center justify-between gap-4 no-print">
-        <span className="font-display text-lg font-bold tracking-tight text-[#1B365D] whitespace-nowrap shrink-0">
-          SD BOPKRI Gondolayu
-        </span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <img
+            src={bogotaLogo}
+            alt="Logo SD BOPKRI Gondolayu"
+            referrerPolicy="no-referrer"
+            className="w-8 h-8 rounded-full bg-white p-0.5 border border-slate-200 object-contain shrink-0"
+          />
+          <span className="font-display text-lg font-bold tracking-tight text-[#1B365D] whitespace-nowrap shrink-0">
+            SD BOPKRI Gondolayu
+          </span>
+        </div>
 
         <div className="hidden lg:flex items-center gap-3 text-xs text-slate-600 truncate">
           <span className="font-semibold text-slate-900 truncate">{userProfile.fullName}</span>
