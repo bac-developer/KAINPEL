@@ -21,6 +21,7 @@ import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CLASSES,
+  SCHOOL_CONTACT_LINE,
 } from '../constants/rubricDefaults';
 import { registerUserProfile, subscribeClassRoster } from '../services/firestoreService';
 import { ClassRoom, ClassRoster, UserProfile } from '../types';
@@ -672,6 +673,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           </p>
           <p className="mt-3 text-xs text-slate-200/85 max-w-xs leading-relaxed">
             Pemantauan Pembiasaan Nilai Kasih, Integritas, dan Pelayanan yang Tulus
+          </p>
+          <p className="mt-2 text-[11px] text-slate-200/75 max-w-xs leading-relaxed">
+            {SCHOOL_CONTACT_LINE}
           </p>
 
           <div className="mt-8 pt-6 border-t border-white/15 w-full max-w-xs flex flex-col items-center gap-3">

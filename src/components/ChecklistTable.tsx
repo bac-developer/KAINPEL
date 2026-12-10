@@ -19,6 +19,7 @@ import {
   getIsoWeekNumber,
   MAX_CHECKLIST_WEIGHT,
   normalizeCheckValue,
+  SCHOOL_CONTACT_LINE,
 } from '../constants/rubricDefaults';
 import { saveDailyAssessment, saveWeeklyReflection } from '../services/firestoreService';
 import {
@@ -279,6 +280,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
             <p className="text-xs font-semibold text-[#1B365D] tracking-wide">
               SD BOPKRI GONDOLAYU · YOGYAKARTA
             </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">{SCHOOL_CONTACT_LINE}</p>
             <h2 className="text-xl font-bold text-slate-900 mt-1">{rubric.title}</h2>
             <p className="text-sm text-slate-600 mt-0.5">{rubric.subtitle}</p>
           </div>

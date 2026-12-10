@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { FileText, Printer, X } from 'lucide-react';
-import { computePeriodChecklistSummary } from '../constants/rubricDefaults';
+import {
+  computePeriodChecklistSummary,
+  SCHOOL_CONTACT_LINE,
+} from '../constants/rubricDefaults';
 import { DailyAssessment, RubricConfig, Student, UserProfile } from '../types';
 
 interface MonthlyClassReportProps {
@@ -134,7 +137,7 @@ export const MonthlyClassReport: React.FC<MonthlyClassReportProps> = ({
                 SD BOPKRI GONDOLAYU YOGYAKARTA
               </h1>
               <p className="text-xs text-slate-600">
-                Jl. Cik Di Tiro No. 1, Terban, Gondokusuman, Yogyakarta · Telp. (0274) 512345
+                {SCHOOL_CONTACT_LINE}
               </p>
               <div className="pt-3">
                 <h2 className="text-base font-bold uppercase tracking-wide text-slate-900">

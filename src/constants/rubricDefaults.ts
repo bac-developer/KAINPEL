@@ -9,6 +9,11 @@ import {
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'bogotaacademiccenter@gmail.com';
 export const BOOTSTRAPPED_PRINCIPAL_EMAIL = 'fransiscus.xaverius1420@admin.sd.belajar.id';
 
+export const SCHOOL_ADDRESS = 'Jl. Jend Sudirman No. 24, Gowongan, Jetis, Yogyakarta';
+export const SCHOOL_PHONE = '(0274) 523134';
+export const SCHOOL_CONTACT_LINE =
+  'Jl. Jend Sudirman No. 24, Gowongan, Jetis, Yogyakarta. No.Tlp. (0274) 523134';
+
 export const MAX_CHECKLIST_WEIGHT = 4;
 
 export const CHECKLIST_OPTIONS: {

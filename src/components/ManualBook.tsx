@@ -19,6 +19,7 @@ import {
   CHECKLIST_OPTIONS,
   DEFAULT_INDICATORS,
   DEFAULT_REFLECTION_PROMPTS,
+  SCHOOL_CONTACT_LINE,
 } from '../constants/rubricDefaults';
 import { RubricConfig } from '../types';
 
@@ -597,8 +598,8 @@ export const ManualBook: React.FC<ManualBookProps> = ({
           <span>Pemantauan harian tersinkronisasi otomatis secara real-time antara Rumah dan Sekolah.</span>
         </div>
         <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4 text-[#1B365D]" />
-          <span>SD BOPKRI Gondolayu · Yogyakarta</span>
+          <FileText className="w-4 h-4 text-[#1B365D] shrink-0" />
+          <span>SD BOPKRI Gondolayu · {SCHOOL_CONTACT_LINE}</span>
         </div>
       </div>
     </div>

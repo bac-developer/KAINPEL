@@ -15,6 +15,7 @@ import {
   DEFAULT_INDICATORS,
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
+  SCHOOL_CONTACT_LINE,
 } from './constants/rubricDefaults';
 import {
   checkAndClaimEmailInvite,
@@ -433,8 +434,8 @@ function MainApp() {
 
       <footer className="border-t border-slate-200 bg-white px-6 lg:px-10 py-4 text-xs text-slate-500 no-print">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-          <span>SD BOPKRI Gondolayu · Pemantauan Nilai-Nilai Kebopkrian</span>
-          <span>Sinkronisasi Real-Time Berbasis Kelas & Peran</span>
+          <span>SD BOPKRI Gondolayu · {SCHOOL_CONTACT_LINE}</span>
+          <span>Pemantauan Nilai-Nilai Kebopkrian</span>
         </div>
       </footer>
     </div>
