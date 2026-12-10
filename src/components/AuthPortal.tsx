@@ -90,7 +90,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [requestedRole, setRequestedRole] = useState<'orangtua' | 'guru'>('orangtua');
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
-  const [requestedClass, setRequestedClass] = useState('1A');
+  const [requestedClass, setRequestedClass] = useState('1.1');
   const [requestedStudentId, setRequestedStudentId] = useState('');
   const [requestedStudentName, setRequestedStudentName] = useState('');
   const [manualStudentMode, setManualStudentMode] = useState(false);
@@ -905,7 +905,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                       type="text"
                       value={nipOrId}
                       onChange={(e) => setNipOrId(e.target.value)}
-                      placeholder="Contoh: G-3A-01"
+                      placeholder="Contoh: G-3.1-01"
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
                     />
                   </div>

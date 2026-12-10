@@ -46,7 +46,7 @@ const PARENT_STEPS: GuideStep[] = [
       'Orang Tua / Wali dapat langsung mengaktifkan akun secara mandiri tanpa menunggu persetujuan Admin Sekolah.',
     details: [
       'Buka halaman utama aplikasi, pilih tab "Daftar Pengguna Baru" lalu klik "Hubungkan Akun Google".',
-      'Pilih peran "Orang Tua / Wali", lengkapi Nama Lengkap, pilih Kelas siswa (mis. 1A–6B), dan pilih Hubungan Keluarga (Ayah/Ibu/Wali).',
+      'Pilih peran "Orang Tua / Wali", lengkapi Nama Lengkap, pilih Kelas siswa (mis. 1.1–6.2), dan pilih Hubungan Keluarga (Ayah/Ibu/Wali).',
       'Pilih Nama Murid dari daftar kelas yang tersedia (atau pilih opsi ketik manual jika nama putra/putri belum tercantum), lalu klik "Daftar & Masuk Sekarang".',
       'Untuk kunjungan berikutnya, cukup klik "Masuk dengan Google" pada tab "Masuk Akun".',
     ],
@@ -159,7 +159,7 @@ const PRINCIPAL_STEPS: GuideStep[] = [
     step: '01',
     title: 'Masuk ke Console Kepala Sekolah',
     summary:
-      'Kepala Sekolah memiliki akses pemantauan menyeluruh lintas kelas (1A–6B) secara real-time.',
+      'Kepala Sekolah memiliki akses pemantauan menyeluruh lintas kelas (1.1–6.2) secara real-time.',
     details: [
       'Buka halaman utama aplikasi dan klik "Masuk dengan Google" menggunakan email Kepala Sekolah yang telah terdaftar.',
       'Setelah masuk, Console Kepala Sekolah menampilkan ringkasan capaian karakter seluruh sekolah pada periode bulan dan tanggal aktif.',
@@ -183,7 +183,7 @@ const PRINCIPAL_STEPS: GuideStep[] = [
       'Evaluasi perbandingan ketercapaian antara nilai Kasih, Integritas, dan Pelayanan yang Tulus di setiap rombongan belajar.',
     details: [
       'Pastikan tombol tampilan berada pada mode "Rekap Per Kelas".',
-      'Tinjau tabel rekap seluruh kelas (1A sampai 6B) beserta nama guru kelas, rata-rata Rumah vs Sekolah, skor tiap nilai Kebopkrian, dan kategori pembiasaan.',
+      'Tinjau tabel rekap seluruh kelas (1.1 sampai 6.2) beserta nama guru kelas, rata-rata Rumah vs Sekolah, skor tiap nilai Kebopkrian, dan kategori pembiasaan.',
       'Klik baris kelas tertentu untuk melihat daftar seluruh siswa di kelas tersebut, atau klik tombol "Laporan PDF" untuk mengunduh rekap bulanan kelas.',
     ],
   },
@@ -266,7 +266,7 @@ const ROLE_META: Record<
   kepala_sekolah: {
     label: 'Kepala Sekolah',
     subtitle: 'Panduan Supervisi Karakter Lintas Kelas & Evaluasi Bulanan Sekolah',
-    accessBadge: 'Akses Penuh Pemantauan Seluruh Kelas (1A–6B) · Mode Baca & Evaluasi',
+    accessBadge: 'Akses Penuh Pemantauan Seluruh Kelas (1.1–6.2) · Mode Baca & Evaluasi',
     summary:
       'Kepala Sekolah memantau ketercapaian pembiasaan nilai-nilai Kebopkrian seluruh rombongan belajar secara real-time, baik melalui rekapitulasi agregat per kelas maupun penelusuran detail per anak.',
     steps: PRINCIPAL_STEPS,

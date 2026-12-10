@@ -28,6 +28,8 @@ import {
   isLegacyInstructions,
   isLegacyNineIndicatorRubric,
   isLegacyThreeReflectionPrompts,
+  LEGACY_CLASS_ID_MAP,
+  mapLegacyClassId,
   normalizeCheckValue,
 } from '../constants/rubricDefaults';
 import {
@@ -58,6 +60,19 @@ function sanitizeId(id: string): string {
   return cleaned || `id_${Date.now()}`;
 }
 
+function sanitizeClassDocId(classId: string): string {
+  const mapped = mapLegacyClassId(classId);
+  if (/^[0-9]+\.[0-9]+$/.test(mapped)) {
+    return mapped.slice(0, VALIDATION_LIMITS.CLASS_ID_MAX);
+  }
+  const cleaned = (classId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_.\-]/g, '_')
+    .replace(/\.{2,}/g, '_')
+    .slice(0, VALIDATION_LIMITS.CLASS_ID_MAX);
+  return cleaned || '1.1';
+}
+
 export function emailToInviteKey(email: string): string {
   const cleaned = email
     .trim()
@@ -68,13 +83,7 @@ export function emailToInviteKey(email: string): string {
 }
 
 export function normalizeClassId(raw: string): string {
-  const cleaned = (raw || '')
-    .toUpperCase()
-    .replace(/KELAS/g, '')
-    .replace(/[^0-9A-Z]/g, '')
-    .trim()
-    .slice(0, VALIDATION_LIMITS.CLASS_ID_MAX);
-  return cleaned;
+  return mapLegacyClassId(raw).slice(0, VALIDATION_LIMITS.CLASS_ID_MAX);
 }
 
 async function commitBatchOps(
@@ -105,17 +114,17 @@ export function buildRosterEntriesForClass(students: Student[], classId: string)
 }
 
 export async function syncClassRosterFromStudents(classId: string, allStudents?: Student[]) {
-  const cleanClassId = sanitizeId(classId);
+  const cleanClassId = sanitizeClassDocId(classId);
   const path = `class_rosters/${cleanClassId}`;
   try {
     let classStudents: Student[];
     if (allStudents) {
-      classStudents = allStudents.filter((s) => s.classId === classId);
+      classStudents = allStudents.filter((s) => s.classId === cleanClassId || s.classId === classId);
     } else {
-      const snap = await getDocs(query(collection(db, 'students'), where('classId', '==', classId)));
+      const snap = await getDocs(query(collection(db, 'students'), where('classId', '==', cleanClassId)));
       classStudents = snap.docs.map((d) => d.data() as Student);
     }
-    const entries = buildRosterEntriesForClass(classStudents, classId);
+    const entries = buildRosterEntriesForClass(classStudents, cleanClassId);
     await setDoc(doc(db, 'class_rosters', cleanClassId), {
       classId: cleanClassId,
       students: entries,
@@ -130,12 +139,12 @@ export async function syncAllClassRosters(allStudents: Student[]) {
   try {
     const classIds = new Set<string>(DEFAULT_CLASSES.map((c) => c.id));
     for (const s of allStudents) {
-      if (s.classId) classIds.add(s.classId);
+      if (s.classId) classIds.add(sanitizeClassDocId(s.classId));
     }
     const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
     for (const cid of classIds) {
-      const cleanCid = sanitizeId(cid);
-      const entries = buildRosterEntriesForClass(allStudents, cid);
+      const cleanCid = sanitizeClassDocId(cid);
+      const entries = buildRosterEntriesForClass(allStudents, cleanCid);
       ops.push((batch) => {
         batch.set(doc(db, 'class_rosters', cleanCid), {
           classId: cleanCid,
@@ -347,9 +356,192 @@ export async function seedInitialSchoolData(adminUid: string) {
         });
       }
       await batch.commit();
+    } else {
+      await migrateLegacyClassNamesIfNeeded(adminUid);
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'rubric_config/default');
+  }
+}
+
+export async function migrateLegacyClassNamesIfNeeded(adminUid: string) {
+  try {
+    const classesSnap = await getDocs(collection(db, 'classes'));
+    const existingIds = new Set(classesSnap.docs.map((d) => d.id));
+    const hasLegacyClassDocs = classesSnap.docs.some((d) => Boolean(LEGACY_CLASS_ID_MAP[d.id]));
+    const missingNewClassDocs = DEFAULT_CLASSES.some((c) => !existingIds.has(c.id));
+
+    if (!hasLegacyClassDocs && !missingNewClassDocs) {
+      return;
+    }
+
+    const mapClassValue = (val: string | undefined): string => {
+      if (!val) return '';
+      return LEGACY_CLASS_ID_MAP[val.trim().toUpperCase()] || val.trim();
+    };
+
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+    // 1. Migrate users (assignedClasses & requestedClass)
+    const usersSnap = await getDocs(collection(db, 'users'));
+    const updatedUsers: UserProfile[] = [];
+    usersSnap.forEach((uDoc) => {
+      const uData = uDoc.data() as UserProfile;
+      const mappedAssigned = (uData.assignedClasses || []).map((c) => mapClassValue(c));
+      const mappedRequested = mapClassValue(uData.requestedClass);
+      const changed =
+        JSON.stringify(mappedAssigned) !== JSON.stringify(uData.assignedClasses || []) ||
+        mappedRequested !== (uData.requestedClass || '');
+      if (changed) {
+        ops.push((batch) =>
+          batch.update(uDoc.ref, {
+            assignedClasses: mappedAssigned,
+            requestedClass: mappedRequested,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+      updatedUsers.push({
+        ...uData,
+        assignedClasses: mappedAssigned,
+        requestedClass: mappedRequested,
+      });
+    });
+
+    // 2. Migrate unclaimed/existing email_invites
+    const invitesSnap = await getDocs(collection(db, 'email_invites'));
+    invitesSnap.forEach((iDoc) => {
+      const iData = iDoc.data() as EmailInvite;
+      const mappedAssigned = (iData.assignedClasses || []).map((c) => mapClassValue(c));
+      const mappedRequested = mapClassValue(iData.requestedClass);
+      if (
+        JSON.stringify(mappedAssigned) !== JSON.stringify(iData.assignedClasses || []) ||
+        mappedRequested !== (iData.requestedClass || '')
+      ) {
+        ops.push((batch) =>
+          batch.update(iDoc.ref, {
+            assignedClasses: mappedAssigned,
+            requestedClass: mappedRequested,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+
+    // 3. Migrate students & compute synced teacher UIDs per new class
+    const teacherMap: Record<string, { uids: string[]; names: string[] }> = {};
+    for (const cls of DEFAULT_CLASSES) {
+      teacherMap[cls.id] = { uids: [], names: [] };
+    }
+    for (const u of updatedUsers) {
+      if (u.role === 'guru' && u.status === 'verified') {
+        for (const cid of u.assignedClasses) {
+          if (!teacherMap[cid]) teacherMap[cid] = { uids: [], names: [] };
+          if (teacherMap[cid].uids.length < 10 && !teacherMap[cid].uids.includes(u.uid)) {
+            teacherMap[cid].uids.push(u.uid);
+            teacherMap[cid].names.push(u.fullName);
+          }
+        }
+      }
+    }
+
+    const studentsSnap = await getDocs(collection(db, 'students'));
+    const migratedStudents: Student[] = [];
+    studentsSnap.forEach((sDoc) => {
+      const sData = sDoc.data() as Student;
+      const nextClassId = mapClassValue(sData.classId) || '1.1';
+      const nextTeachers = teacherMap[nextClassId]?.uids || sData.teacherUids || [];
+      if (
+        nextClassId !== sData.classId ||
+        JSON.stringify(nextTeachers) !== JSON.stringify(sData.teacherUids || [])
+      ) {
+        ops.push((batch) =>
+          batch.update(sDoc.ref, {
+            classId: nextClassId,
+            teacherUids: nextTeachers,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+      migratedStudents.push({ ...sData, classId: nextClassId, teacherUids: nextTeachers });
+    });
+
+    // 4. Migrate daily_assessments
+    const assessSnap = await getDocs(collection(db, 'daily_assessments'));
+    assessSnap.forEach((aDoc) => {
+      const aData = aDoc.data() as DailyAssessment;
+      const nextClassId = mapClassValue(aData.classId) || aData.classId;
+      if (nextClassId !== aData.classId) {
+        ops.push((batch) =>
+          batch.update(aDoc.ref, {
+            classId: nextClassId,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+
+    // 5. Migrate weekly_reflections
+    const reflectSnap = await getDocs(collection(db, 'weekly_reflections'));
+    reflectSnap.forEach((rDoc) => {
+      const rData = rDoc.data() as WeeklyReflection;
+      const nextClassId = mapClassValue(rData.classId) || rData.classId;
+      if (nextClassId !== rData.classId) {
+        ops.push((batch) =>
+          batch.update(rDoc.ref, {
+            classId: nextClassId,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
+    });
+
+    // 6. Write new 1.1..6.2 classes and rebuild class_rosters
+    for (const cls of DEFAULT_CLASSES) {
+      const info = teacherMap[cls.id] || { uids: [], names: [] };
+      ops.push((batch) =>
+        batch.set(doc(db, 'classes', cls.id), {
+          id: cls.id,
+          name: cls.name,
+          grade: cls.grade,
+          teacherUids: info.uids,
+          teacherNames: info.names,
+          updatedAt: serverTimestamp(),
+        })
+      );
+      const entries = buildRosterEntriesForClass(migratedStudents, cls.id);
+      ops.push((batch) =>
+        batch.set(doc(db, 'class_rosters', cls.id), {
+          classId: cls.id,
+          students: entries,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    // 7. Remove legacy 1A..6B class & roster docs
+    for (const legacyId of Object.keys(LEGACY_CLASS_ID_MAP)) {
+      if (existingIds.has(legacyId)) {
+        ops.push((batch) => batch.delete(doc(db, 'classes', legacyId)));
+      }
+      ops.push((batch) => batch.delete(doc(db, 'class_rosters', legacyId)));
+    }
+
+    if (ops.length > 0) {
+      await commitBatchOps(ops);
+      await logActivity({
+        actorUid: adminUid,
+        actorName: 'Sistem',
+        actorRole: 'admin',
+        actorClass: '',
+        actionType: 'CLASS_NAMES_MIGRATED',
+        targetType: 'classes',
+        targetId: '1.1-6.2',
+        summary: 'Migrasi otomatis nama kelas dari format 1A–6B menjadi 1.1–6.2.',
+      });
+    }
+  } catch (err) {
+    console.warn('Legacy class migration skipped/deferred:', err);
   }
 }
 
@@ -366,7 +558,7 @@ export async function registerUserProfile(params: {
   isResubmit?: boolean;
 }) {
   const path = `users/${params.uid}`;
-  const cleanClass = clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX) || '1A';
+  const cleanClass = clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX) || '1.1';
   const cleanName = clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX);
   const cleanStudentName = clampStr(params.requestedStudentName, VALIDATION_LIMITS.NAME_MAX);
   const cleanRel = clampStr(
@@ -562,7 +754,7 @@ export async function syncClassTeacherAssignments(allUsers: UserProfile[]) {
           {
             id: cid,
             name: def ? def.name : `Kelas ${cid}`,
-            grade: def ? def.grade : Number(cid.replace(/\D/g, '')) || 1,
+            grade: def ? def.grade : Number(cid.split('.')[0]) || Number(cid.replace(/\D/g, '').charAt(0)) || 1,
             teacherUids: info.uids,
             teacherNames: info.names,
             updatedAt: serverTimestamp(),
@@ -696,7 +888,7 @@ export async function adminVerifyOrUpdateUser(params: {
     const affectedClasses = new Set<string>();
 
     if (params.newRole === 'orangtua' && params.newStatus === 'verified') {
-      const targetClassId = cleanClasses[0] || params.targetUser.requestedClass || '1A';
+      const targetClassId = cleanClasses[0] || params.targetUser.requestedClass || '1.1';
       affectedClasses.add(targetClassId);
 
       const teacherUids = updatedUsersList
@@ -845,14 +1037,14 @@ export async function adminCreateUser(params: {
 
   const cleanClasses =
     params.role === 'orangtua'
-      ? [params.assignedClasses[0] || '1A']
+      ? [params.assignedClasses[0] || '1.1']
       : params.role === 'guru'
       ? params.assignedClasses.length > 0
         ? params.assignedClasses.slice(0, 12)
-        : ['1A']
+        : ['1.1']
       : [];
   const effectiveRole: UserRole = params.status === 'verified' ? params.role : 'pending';
-  const targetClassId = cleanClasses[0] || '1A';
+  const targetClassId = cleanClasses[0] || '1.1';
   const existingStu = params.existingStudentId
     ? params.existingStudents.find((s) => s.id === params.existingStudentId)
     : undefined;
@@ -1485,8 +1677,8 @@ export async function adminBulkImportStudents(params: {
 
     // Build updated class_rosters for every affected class in the same batched pipeline
     for (const cid of affectedClasses) {
-      const cleanCid = sanitizeId(cid);
-      const entries = buildRosterEntriesForClass(workingStudents, cid);
+      const cleanCid = sanitizeClassDocId(cid);
+      const entries = buildRosterEntriesForClass(workingStudents, cleanCid);
       ops.push((batch) => {
         batch.set(doc(db, 'class_rosters', cleanCid), {
           classId: cleanCid,
@@ -1988,7 +2180,7 @@ export function subscribeClassRoster(
   cb: (roster: ClassRoster | null) => void,
   onError?: (err: unknown) => void
 ) {
-  const cleanClassId = sanitizeId(classId);
+  const cleanClassId = sanitizeClassDocId(classId);
   const path = `class_rosters/${cleanClassId}`;
   return onSnapshot(
     doc(db, 'class_rosters', cleanClassId),

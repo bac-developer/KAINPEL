@@ -43,6 +43,7 @@ import {
   adminVerifyOrUpdateUser,
   BulkImportStudentRow,
   ensureLatestDefaultRubric,
+  migrateLegacyClassNamesIfNeeded,
   normalizeClassId,
   saveDailyAssessment,
   superAdminDeleteUser,
@@ -120,7 +121,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<'orangtua' | 'guru' | 'kepala_sekolah' | 'admin'>('orangtua');
   const [newStatus, setNewStatus] = useState<VerificationStatus>('verified');
-  const [newClasses, setNewClasses] = useState<string[]>(['1A']);
+  const [newClasses, setNewClasses] = useState<string[]>(['1.1']);
   const [newStudentId, setNewStudentId] = useState('');
   const [newStudentName, setNewStudentName] = useState('');
   const [newRelationship, setNewRelationship] = useState('Orang Tua/Wali');
@@ -142,7 +143,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [stuName, setStuName] = useState('');
   const [stuNumber, setStuNumber] = useState('');
-  const [stuClass, setStuClass] = useState('1A');
+  const [stuClass, setStuClass] = useState('1.1');
   const [stuParentUid, setStuParentUid] = useState('');
   const [stuParentName, setStuParentName] = useState('');
   const [stuRel, setStuRel] = useState('Orang Tua/Wali');
@@ -189,6 +190,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       hasCheckedRubricMigrationRef.current = true;
       ensureLatestDefaultRubric(adminProfile.uid).catch(() => {
         // Non-blocking rubric migration check
+      });
+      migrateLegacyClassNamesIfNeeded(adminProfile.uid).catch(() => {
+        // Non-blocking legacy class name migration (1A-6B -> 1.1-6.2)
       });
     }
   }, [adminProfile.uid]);
@@ -285,8 +289,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!cleanA) return 1;
     if (!cleanB) return -1;
 
-    const matchA = cleanA.match(/^(\d+)\s*(.*)$/);
-    const matchB = cleanB.match(/^(\d+)\s*(.*)$/);
+    const matchA = cleanA.match(/^(\d+)[.\s_-]*(.*)$/);
+    const matchB = cleanB.match(/^(\d+)[.\s_-]*(.*)$/);
     if (matchA && matchB) {
       const gradeDiff = Number(matchA[1]) - Number(matchB[1]);
       if (gradeDiff !== 0) return gradeDiff;
@@ -369,7 +373,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const openEditUserModal = (u: UserProfile) => {
     const initialClass =
-      u.assignedClasses[0] || u.requestedClass || '1A';
+      u.assignedClasses[0] || u.requestedClass || '1.1';
     const preLinkedStudent =
       (u.requestedStudentId && students.find((s) => s.id === u.requestedStudentId)) ||
       students.find((s) => s.parentUid === u.uid) ||
@@ -390,7 +394,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ? u.assignedClasses
         : u.requestedClass
         ? [u.requestedClass]
-        : ['1A']
+        : ['1.1']
     );
     setEditStudentId(preLinkedStudent?.id || '');
     setEditStudentName(preLinkedStudent?.studentName || u.requestedStudentName);
@@ -406,11 +410,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const normalizedClasses =
         editRole === 'orangtua'
-          ? [editClasses[0] || '1A']
+          ? [editClasses[0] || '1.1']
           : editRole === 'guru'
           ? editClasses.length > 0
             ? editClasses
-            : ['1A']
+            : ['1.1']
           : [];
 
       await adminVerifyOrUpdateUser({
@@ -443,7 +447,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setNewEmail('');
     setNewRole(defaultRole);
     setNewStatus('verified');
-    setNewClasses(defaultRole === 'orangtua' || defaultRole === 'guru' ? ['1A'] : []);
+    setNewClasses(defaultRole === 'orangtua' || defaultRole === 'guru' ? ['1.1'] : []);
     setNewStudentId('');
     setNewStudentName('');
     setNewRelationship('Orang Tua/Wali');
@@ -459,11 +463,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const normalizedClasses =
         newRole === 'orangtua'
-          ? [newClasses[0] || '1A']
+          ? [newClasses[0] || '1.1']
           : newRole === 'guru'
           ? newClasses.length > 0
             ? newClasses
-            : ['1A']
+            : ['1.1']
           : [];
 
       await adminCreateUser({
@@ -521,7 +525,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setEditingStudent(stu || null);
     setStuName(stu?.studentName || '');
     setStuNumber(stu?.studentNumber || '');
-    setStuClass(stu?.classId || '1A');
+    setStuClass(stu?.classId || '1.1');
     setStuParentUid(stu?.parentUid || '');
     setStuParentName(stu?.parentName || '');
     setStuRel(stu?.relationship || 'Orang Tua/Wali');
@@ -556,21 +560,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleDownloadExcelTemplate = () => {
     const sampleRows = [
       {
-        Kelas: '1A',
+        Kelas: '1.1',
         'Nama Siswa': 'Yohanes Pratama',
         'No Absen / NIS': '101',
         'Nama Orang Tua (Opsional)': 'Budi Santoso',
         'Hubungan (Opsional)': 'Ayah',
       },
       {
-        Kelas: '1A',
+        Kelas: '1.1',
         'Nama Siswa': 'Maria Clarissa',
         'No Absen / NIS': '102',
         'Nama Orang Tua (Opsional)': '',
         'Hubungan (Opsional)': '',
       },
       {
-        Kelas: '3B',
+        Kelas: '3.2',
         'Nama Siswa': 'Andreas Nugroho',
         'No Absen / NIS': '305',
         'Nama Orang Tua (Opsional)': 'Siti Rahayu',
@@ -1835,7 +1839,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
 
               {editRole === 'orangtua' && (() => {
-                const selectedClass = editClasses[0] || '1A';
+                const selectedClass = editClasses[0] || '1.1';
                 const classStudentOptions = students
                   .filter(
                     (s) =>
@@ -2028,9 +2032,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       const roleVal = e.target.value as 'orangtua' | 'guru' | 'kepala_sekolah' | 'admin';
                       setNewRole(roleVal);
                       if (roleVal === 'orangtua' && newClasses.length === 0) {
-                        setNewClasses(['1A']);
+                        setNewClasses(['1.1']);
                       } else if (roleVal === 'guru' && newClasses.length === 0) {
-                        setNewClasses(['1A']);
+                        setNewClasses(['1.1']);
                       }
                     }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
@@ -2090,7 +2094,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="text"
                       value={newNipOrId}
                       onChange={(e) => setNewNipOrId(e.target.value)}
-                      placeholder="Contoh: G-3A"
+                      placeholder="Contoh: G-3.1"
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -2098,7 +2102,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
 
               {newRole === 'orangtua' && (() => {
-                const selectedClass = newClasses[0] || '1A';
+                const selectedClass = newClasses[0] || '1.1';
                 const availableStudents = students
                   .filter((s) => s.classId === selectedClass && !s.parentUid)
                   .sort((a, b) => a.studentName.localeCompare(b.studentName));
@@ -2469,7 +2473,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   Format Kolom Excel (.xlsx, .xls, atau .csv):
                 </p>
                 <p>
-                  Wajib memiliki kolom <span className="font-mono font-semibold text-slate-800">Kelas</span> (contoh: 1A, 3B) dan{' '}
+                  Wajib memiliki kolom <span className="font-mono font-semibold text-slate-800">Kelas</span> (contoh: 1.1, 3.2) dan{' '}
                   <span className="font-mono font-semibold text-slate-800">Nama Siswa</span>. Kolom opsional:{' '}
                   <span className="font-mono">No Absen / NIS</span>, <span className="font-mono">Nama Orang Tua</span>,{' '}
                   <span className="font-mono">Hubungan</span>.

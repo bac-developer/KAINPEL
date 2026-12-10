@@ -19,7 +19,7 @@
 2. **Self-Verified Teacher Escalation**: Unprivileged user creates `/users/{uid}` with `role: "guru", status: "verified"`.
 3. **Ghost Field Injection (Shadow Update)**: Verified parent updates `/users/{uid}` adding `{ isVerified: true }` or changing `status: "verified"`.
 4. **Cross-Parent Student Read**: Parent A requests `get` or `list` on `/students/{studentB}` where `parentUid != ParentA.uid`.
-5. **Cross-Class Teacher Read**: Teacher of Class 1A lists `/daily_assessments` where `teacherUids` does not contain Teacher 1A's UID.
+5. **Cross-Class Teacher Read**: Teacher of Class 1.1 lists `/daily_assessments` where `teacherUids` does not contain Teacher 1.1's UID.
 6. **Parent Forging Teacher Checklist**: Parent updates `/daily_assessments/{id}` changing `teacherChecks` or `teacherNotes`.
 7. **Teacher Forging Parent Checklist**: Class teacher updates `/daily_assessments/{id}` changing `parentChecks` or `parentNotes`.
 8. **Unverified Email Spoofing**: User with `email: "bogotaacademiccenter@gmail.com"` and `email_verified: false` attempts Admin read/write.

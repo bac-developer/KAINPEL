@@ -30,19 +30,52 @@ export const CHECKLIST_OPTIONS: {
 ];
 
 export const DEFAULT_CLASSES = [
-  { id: '1A', name: 'Kelas 1A', grade: 1 },
-  { id: '1B', name: 'Kelas 1B', grade: 1 },
-  { id: '2A', name: 'Kelas 2A', grade: 2 },
-  { id: '2B', name: 'Kelas 2B', grade: 2 },
-  { id: '3A', name: 'Kelas 3A', grade: 3 },
-  { id: '3B', name: 'Kelas 3B', grade: 3 },
-  { id: '4A', name: 'Kelas 4A', grade: 4 },
-  { id: '4B', name: 'Kelas 4B', grade: 4 },
-  { id: '5A', name: 'Kelas 5A', grade: 5 },
-  { id: '5B', name: 'Kelas 5B', grade: 5 },
-  { id: '6A', name: 'Kelas 6A', grade: 6 },
-  { id: '6B', name: 'Kelas 6B', grade: 6 },
+  { id: '1.1', name: 'Kelas 1.1', grade: 1 },
+  { id: '1.2', name: 'Kelas 1.2', grade: 1 },
+  { id: '2.1', name: 'Kelas 2.1', grade: 2 },
+  { id: '2.2', name: 'Kelas 2.2', grade: 2 },
+  { id: '3.1', name: 'Kelas 3.1', grade: 3 },
+  { id: '3.2', name: 'Kelas 3.2', grade: 3 },
+  { id: '4.1', name: 'Kelas 4.1', grade: 4 },
+  { id: '4.2', name: 'Kelas 4.2', grade: 4 },
+  { id: '5.1', name: 'Kelas 5.1', grade: 5 },
+  { id: '5.2', name: 'Kelas 5.2', grade: 5 },
+  { id: '6.1', name: 'Kelas 6.1', grade: 6 },
+  { id: '6.2', name: 'Kelas 6.2', grade: 6 },
 ];
+
+export const LEGACY_CLASS_ID_MAP: Record<string, string> = {
+  '1A': '1.1',
+  '1B': '1.2',
+  '2A': '2.1',
+  '2B': '2.2',
+  '3A': '3.1',
+  '3B': '3.2',
+  '4A': '4.1',
+  '4B': '4.2',
+  '5A': '5.1',
+  '5B': '5.2',
+  '6A': '6.1',
+  '6B': '6.2',
+};
+
+export function mapLegacyClassId(raw: string): string {
+  const upper = (raw || '').toUpperCase().replace(/KELAS/g, '').trim();
+  if (!upper) return '';
+  const compact = upper.replace(/[^0-9A-Z.]/g, '');
+  if (LEGACY_CLASS_ID_MAP[compact]) {
+    return LEGACY_CLASS_ID_MAP[compact];
+  }
+  const dottedMatch = upper.match(/^([1-6])\s*[.\-_\s]\s*([12])$/);
+  if (dottedMatch) {
+    return `${dottedMatch[1]}.${dottedMatch[2]}`;
+  }
+  const twoDigitsMatch = compact.match(/^([1-6])([12])$/);
+  if (twoDigitsMatch) {
+    return `${twoDigitsMatch[1]}.${twoDigitsMatch[2]}`;
+  }
+  return compact.replace(/[^0-9A-Z.]/g, '');
+}
 
 export const DEFAULT_INSTRUCTIONS: string[] = [
   'Orang tua/wali dan guru kelas mengamati serta mendampingi kebiasaan anak setiap hari dan selama 1 (satu) minggu pemantauan.',

@@ -16,7 +16,7 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isEmailVerified() && request.auth.token.email == 'bogotaacademiccenter@gmail.com';
+      return isEmailVerified() && request.auth.token.email.lower() == 'bogotaacademiccenter@gmail.com';
     }
 
     function isAdmin() {
@@ -47,243 +47,20 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidClassId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 20 && id.matches('^[0-9]+\\.[0-9]+$|^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidStringList(arr, maxLen) {
       return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
     }
 
-    // Validation Helpers (Anti-Update-Gap)
     function isValidAdminRecord(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt']) &&
         data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt']) &&
         isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
-        data.createdAt is timestamp;
-    }
-
-    function isValidUserProfile(data) {
-      return data.keys().hasAll([
-          'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
-          'assignedClasses', 'requestedClass', 'requestedStudentName',
-          'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
-          'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
-          'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
-          'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
-          'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.uid) &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
-        data.role in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
-        data.requestedRole in ['orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
-        data.status in ['pending', 'verified', 'rejected'] &&
-        isValidStringList(data.assignedClasses, 12) &&
-        data.requestedClass is string && data.requestedClass.size() <= 20 &&
-        (!('requestedStudentId' in data) || (data.requestedStudentId is string && data.requestedStudentId.size() <= 128)) &&
-        data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
-        data.relationship is string && data.relationship.size() <= 40 &&
-        data.nipOrId is string && data.nipOrId.size() <= 40 &&
-        data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
-        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidEmailInvite(data) {
-      return data.keys().hasAll([
-          'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
-          'status', 'assignedClasses', 'requestedClass', 'requestedStudentName',
-          'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
-          'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
-          'status', 'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
-          'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
-          'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.inviteKey) &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
-        isValidId(data.preUserId) &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
-        data.role in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
-        data.requestedRole in ['orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
-        data.status in ['pending', 'verified', 'rejected'] &&
-        isValidStringList(data.assignedClasses, 12) &&
-        data.requestedClass is string && data.requestedClass.size() <= 20 &&
-        (!('requestedStudentId' in data) || (data.requestedStudentId is string && data.requestedStudentId.size() <= 128)) &&
-        data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
-        data.relationship is string && data.relationship.size() <= 40 &&
-        data.nipOrId is string && data.nipOrId.size() <= 40 &&
-        data.linkedStudentId is string && data.linkedStudentId.size() <= 128 &&
-        isValidStringList(data.linkedStudentIds, 100) &&
-        isValidId(data.createdBy) &&
-        data.claimedUid is string && data.claimedUid.size() <= 128 &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidClassRoom(data) {
-      return data.keys().hasAll(['id', 'name', 'grade', 'teacherUids', 'teacherNames', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'name', 'grade', 'teacherUids', 'teacherNames', 'updatedAt']) &&
-        isValidId(data.id) &&
-        data.id.size() <= 20 &&
-        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
-        data.grade is number && data.grade >= 1 && data.grade <= 6 &&
-        isValidStringList(data.teacherUids, 10) &&
-        isValidStringList(data.teacherNames, 10) &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidClassRoster(data) {
-      return data.keys().hasAll(['classId', 'students', 'updatedAt']) &&
-        data.keys().hasOnly(['classId', 'students', 'updatedAt']) &&
-        isValidId(data.classId) &&
-        data.classId.size() <= 20 &&
-        data.students is list &&
-        data.students.size() <= 100 &&
-        (data.students.size() == 0 || (
-          data.students[0] is map &&
-          data.students[0].keys().hasAll(['id', 'studentName', 'studentNumber', 'linked']) &&
-          data.students[0].keys().hasOnly(['id', 'studentName', 'studentNumber', 'linked']) &&
-          isValidId(data.students[0].id) &&
-          data.students[0].studentName is string && data.students[0].studentName.size() >= 1 && data.students[0].studentName.size() <= 120 &&
-          data.students[0].studentNumber is string && data.students[0].studentNumber.size() <= 30 &&
-          data.students[0].linked is bool
-        )) &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidStudent(data) {
-      return data.keys().hasAll([
-          'id', 'studentName', 'studentNumber', 'classId',
-          'parentUid', 'parentName', 'relationship', 'teacherUids',
-          'active', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'id', 'studentName', 'studentNumber', 'classId',
-          'parentUid', 'parentName', 'relationship', 'teacherUids',
-          'active', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.id) &&
-        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120 &&
-        data.studentNumber is string && data.studentNumber.size() <= 30 &&
-        isValidId(data.classId) && data.classId.size() <= 20 &&
-        data.parentUid is string && data.parentUid.size() <= 128 &&
-        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
-        data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 40 &&
-        isValidStringList(data.teacherUids, 10) &&
-        data.active is bool &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidRubricConfig(data) {
-      return data.keys().hasAll([
-          'title', 'subtitle', 'instructions', 'reflectionPrompts',
-          'indicators', 'categories', 'updatedBy', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'title', 'subtitle', 'instructions', 'reflectionPrompts',
-          'indicators', 'categories', 'updatedBy', 'updatedAt'
-        ]) &&
-        data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
-        data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 200 &&
-        data.instructions is list && data.instructions.size() <= 15 &&
-        data.reflectionPrompts is list && data.reflectionPrompts.size() <= 10 &&
-        data.indicators is list && data.indicators.size() >= 1 && data.indicators.size() <= 30 &&
-        data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 10 &&
-        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidDailyAssessment(data) {
-      return data.keys().hasAll([
-          'studentId', 'studentName', 'parentUid', 'parentName',
-          'classId', 'teacherUids', 'date', 'weekNumber',
-          'parentChecks', 'parentNotes', 'teacherChecks', 'teacherNotes',
-          'integrityFlag', 'adminNote', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'studentId', 'studentName', 'parentUid', 'parentName',
-          'classId', 'teacherUids', 'date', 'weekNumber',
-          'parentChecks', 'parentNotes', 'teacherChecks', 'teacherNotes',
-          'integrityFlag', 'adminNote', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.studentId) &&
-        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
-        data.parentUid is string && data.parentUid.size() <= 128 &&
-        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
-        isValidId(data.classId) && data.classId.size() <= 20 &&
-        isValidStringList(data.teacherUids, 10) &&
-        data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
-        data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
-        data.parentChecks is map && data.parentChecks.size() <= 30 &&
-        data.parentNotes is map && data.parentNotes.size() <= 30 &&
-        data.teacherChecks is map && data.teacherChecks.size() <= 30 &&
-        data.teacherNotes is map && data.teacherNotes.size() <= 30 &&
-        data.integrityFlag is bool &&
-        data.adminNote is string && data.adminNote.size() <= 500 &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidWeeklyReflection(data) {
-      return data.keys().hasAll([
-          'studentId', 'studentName', 'parentUid', 'parentName',
-          'classId', 'teacherUids', 'weekNumber',
-          'goodBehavior', 'needsGuidance', 'appreciation',
-          'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
-          'adminNote', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'studentId', 'studentName', 'parentUid', 'parentName',
-          'classId', 'teacherUids', 'weekNumber',
-          'goodBehavior', 'needsGuidance', 'appreciation',
-          'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
-          'adminNote', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.studentId) &&
-        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
-        data.parentUid is string && data.parentUid.size() <= 128 &&
-        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
-        isValidId(data.classId) && data.classId.size() <= 20 &&
-        isValidStringList(data.teacherUids, 10) &&
-        data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
-        data.goodBehavior is string && data.goodBehavior.size() <= 1000 &&
-        data.needsGuidance is string && data.needsGuidance.size() <= 1000 &&
-        data.appreciation is string && data.appreciation.size() <= 1000 &&
-        data.parentSignatureDate is string && data.parentSignatureDate.size() <= 40 &&
-        data.teacherFeedback is string && data.teacherFeedback.size() <= 1000 &&
-        data.integrityFlag is bool &&
-        data.adminNote is string && data.adminNote.size() <= 500 &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidActivityLog(data) {
-      return data.keys().hasAll([
-          'actorUid', 'actorName', 'actorRole', 'actorClass',
-          'actionType', 'targetType', 'targetId', 'summary',
-          'severity', 'createdAt'
-        ]) &&
-        data.keys().hasOnly([
-          'actorUid', 'actorName', 'actorRole', 'actorClass',
-          'actionType', 'targetType', 'targetId', 'summary',
-          'severity', 'createdAt'
-        ]) &&
-        isValidId(data.actorUid) &&
-        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
-        data.actorRole in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
-        data.actorClass is string && data.actorClass.size() <= 20 &&
-        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 50 &&
-        data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 50 &&
-        data.targetId is string && data.targetId.size() <= 128 &&
-        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
-        data.severity in ['info', 'warning', 'violation'] &&
         data.createdAt is timestamp;
     }
 
@@ -304,7 +81,7 @@ service cloud.firestore {
         )
       );
       allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin() && uid != request.auth.uid && (resource == null || existing().email.lower() != 'bogotaacademiccenter@gmail.com');
     }
 
     // 1b. Principals Collection (Kepala Sekolah)
@@ -329,11 +106,42 @@ service cloud.firestore {
         )
       );
       allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin() && uid != request.auth.uid;
     }
 
     // 2. Users Collection (PII Isolated to Owner & Admin)
     match /users/{uid} {
+      function isValidUserProfile(data) {
+        return data.keys().hasAll([
+            'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
+            'assignedClasses', 'requestedClass', 'requestedStudentName',
+            'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
+            'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
+            'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.uid) &&
+          data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+          data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+          data.role in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+          data.requestedRole in ['orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+          data.status in ['pending', 'verified', 'rejected'] &&
+          isValidStringList(data.assignedClasses, 12) &&
+          data.requestedClass is string && data.requestedClass.size() <= 20 &&
+          (!('requestedStudentId' in data) || (data.requestedStudentId is string && data.requestedStudentId.size() <= 128)) &&
+          data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
+          data.relationship is string && data.relationship.size() <= 40 &&
+          data.nipOrId is string && data.nipOrId.size() <= 40 &&
+          data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
+          data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(uid) && (isAdmin() || (isEmailVerified() && request.auth.uid == uid));
       allow list: if isBootstrappedAdmin();
       allow create: if isValidId(uid) && isEmailVerified() && isValidUserProfile(incoming()) &&
@@ -348,7 +156,22 @@ service cloud.firestore {
             (
               (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'verified') ||
               (isBootstrappedPrincipal() && incoming().role == 'kepala_sekolah' && incoming().status == 'verified' && incoming().assignedClasses.size() == 0) ||
-              (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '')
+              (incoming().role == 'pending' && incoming().status == 'pending' && incoming().requestedRole in ['orangtua', 'guru'] && incoming().assignedClasses.size() == 0 && incoming().verifiedBy == '' && incoming().rejectionReason == '') ||
+              (
+                incoming().role == 'orangtua' &&
+                incoming().status == 'verified' &&
+                incoming().requestedRole == 'orangtua' &&
+                incoming().assignedClasses.size() == 1 &&
+                incoming().assignedClasses[0] == incoming().requestedClass &&
+                incoming().requestedClass.size() >= 1 &&
+                incoming().verifiedBy == 'auto_parent' &&
+                incoming().rejectionReason == '' &&
+                'requestedStudentId' in incoming() &&
+                incoming().requestedStudentId is string &&
+                incoming().requestedStudentId.size() >= 1 &&
+                getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.parentUid == request.auth.uid &&
+                getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.classId == incoming().requestedClass
+              )
             )
           ) ||
           (
@@ -380,10 +203,36 @@ service cloud.firestore {
             incoming().assignedClasses == existing().assignedClasses &&
             incoming().verifiedBy == existing().verifiedBy &&
             incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'requestedRole', 'requestedClass', 'requestedStudentId', 'requestedStudentName', 'relationship', 'nipOrId', 'status', 'rejectionReason', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            existing().status != 'verified' &&
+            incoming().role == 'orangtua' &&
+            incoming().status == 'verified' &&
+            incoming().requestedRole == 'orangtua' &&
+            incoming().assignedClasses.size() == 1 &&
+            incoming().assignedClasses[0] == incoming().requestedClass &&
+            incoming().requestedClass.size() >= 1 &&
+            incoming().verifiedBy == 'auto_parent' &&
+            incoming().rejectionReason == '' &&
+            'requestedStudentId' in incoming() &&
+            incoming().requestedStudentId is string &&
+            incoming().requestedStudentId.size() >= 1 &&
+            getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.parentUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.classId == incoming().requestedClass &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'role', 'requestedRole', 'status', 'assignedClasses',
+              'requestedClass', 'requestedStudentId', 'requestedStudentName',
+              'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy', 'updatedAt'
+            ])
           )
         );
       allow delete: if isValidId(uid) && (
-        (isAdmin() && uid != request.auth.uid) ||
+        (
+          isBootstrappedAdmin() &&
+          uid != request.auth.uid &&
+          (resource == null || existing().email.lower() != 'bogotaacademiccenter@gmail.com')
+        ) ||
         (
           isEmailVerified() &&
           uid.matches('^pre_.*') &&
@@ -397,6 +246,40 @@ service cloud.firestore {
 
     // 2b. Email Invites Collection (Admin pre-added users)
     match /email_invites/{inviteKey} {
+      function isValidEmailInvite(data) {
+        return data.keys().hasAll([
+            'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
+            'status', 'assignedClasses', 'requestedClass', 'requestedStudentName',
+            'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
+            'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'inviteKey', 'email', 'preUserId', 'fullName', 'role', 'requestedRole',
+            'status', 'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
+            'relationship', 'nipOrId', 'linkedStudentId', 'linkedStudentIds',
+            'createdBy', 'claimedUid', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.inviteKey) &&
+          data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+          isValidId(data.preUserId) &&
+          data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+          data.role in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+          data.requestedRole in ['orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+          data.status in ['pending', 'verified', 'rejected'] &&
+          isValidStringList(data.assignedClasses, 12) &&
+          data.requestedClass is string && data.requestedClass.size() <= 20 &&
+          (!('requestedStudentId' in data) || (data.requestedStudentId is string && data.requestedStudentId.size() <= 128)) &&
+          data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
+          data.relationship is string && data.relationship.size() <= 40 &&
+          data.nipOrId is string && data.nipOrId.size() <= 40 &&
+          data.linkedStudentId is string && data.linkedStudentId.size() <= 128 &&
+          isValidStringList(data.linkedStudentIds, 100) &&
+          isValidId(data.createdBy) &&
+          data.claimedUid is string && data.claimedUid.size() <= 128 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(inviteKey) && (
         isAdmin() ||
         (
@@ -428,15 +311,26 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(inviteKey) && isAdmin();
+      allow delete: if isValidId(inviteKey) && isBootstrappedAdmin();
     }
 
     // 3. Classes Collection (Non-PII school catalog)
     match /classes/{classId} {
-      allow get: if isValidId(classId) && isSignedIn();
+      function isValidClassRoom(data) {
+        return data.keys().hasAll(['id', 'name', 'grade', 'teacherUids', 'teacherNames', 'updatedAt']) &&
+          data.keys().hasOnly(['id', 'name', 'grade', 'teacherUids', 'teacherNames', 'updatedAt']) &&
+          isValidClassId(data.id) &&
+          data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+          data.grade is number && data.grade >= 1 && data.grade <= 6 &&
+          isValidStringList(data.teacherUids, 10) &&
+          isValidStringList(data.teacherNames, 10) &&
+          data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidClassId(classId) && isSignedIn();
       allow list: if isSignedIn();
-      allow create: if isValidId(classId) && isAdmin() && isValidClassRoom(incoming()) && incoming().id == classId && incoming().updatedAt == request.time;
-      allow update: if isValidId(classId) && isValidClassRoom(incoming()) &&
+      allow create: if isValidClassId(classId) && isAdmin() && isValidClassRoom(incoming()) && incoming().id == classId && incoming().updatedAt == request.time;
+      allow update: if isValidClassId(classId) && isValidClassRoom(incoming()) &&
         incoming().id == existing().id &&
         incoming().updatedAt == request.time &&
         (
@@ -452,24 +346,66 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['teacherUids', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(classId) && isAdmin();
+      allow delete: if isValidClassId(classId) && isAdmin();
     }
 
     // 3b. Class Rosters Collection (Non-PII student name catalog for Parent registration dropdown)
     match /class_rosters/{classId} {
-      allow get: if isValidId(classId) && isEmailVerified();
+      function isValidClassRoster(data) {
+        return data.keys().hasAll(['classId', 'students', 'updatedAt']) &&
+          data.keys().hasOnly(['classId', 'students', 'updatedAt']) &&
+          isValidClassId(data.classId) &&
+          data.students is list &&
+          data.students.size() <= 100 &&
+          (data.students.size() == 0 || (
+            data.students[0] is map &&
+            data.students[0].keys().hasAll(['id', 'studentName', 'studentNumber', 'linked']) &&
+            data.students[0].keys().hasOnly(['id', 'studentName', 'studentNumber', 'linked']) &&
+            isValidId(data.students[0].id) &&
+            data.students[0].studentName is string && data.students[0].studentName.size() >= 1 && data.students[0].studentName.size() <= 120 &&
+            data.students[0].studentNumber is string && data.students[0].studentNumber.size() <= 30 &&
+            data.students[0].linked is bool
+          )) &&
+          data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidClassId(classId) && isEmailVerified();
       allow list: if isAdmin();
-      allow create: if isValidId(classId) && isAdmin() && isValidClassRoster(incoming()) &&
+      allow create: if isValidClassId(classId) && isAdmin() && isValidClassRoster(incoming()) &&
         incoming().classId == classId &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(classId) && isAdmin() && isValidClassRoster(incoming()) &&
+      allow update: if isValidClassId(classId) && isAdmin() && isValidClassRoster(incoming()) &&
         incoming().classId == existing().classId &&
         incoming().updatedAt == request.time;
-      allow delete: if isValidId(classId) && isAdmin();
+      allow delete: if isValidClassId(classId) && isAdmin();
     }
 
     // 4. Students Collection (Isolated by Parent UID or Assigned Class Teacher UID)
     match /students/{studentId} {
+      function isValidStudent(data) {
+        return data.keys().hasAll([
+            'id', 'studentName', 'studentNumber', 'classId',
+            'parentUid', 'parentName', 'relationship', 'teacherUids',
+            'active', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'studentName', 'studentNumber', 'classId',
+            'parentUid', 'parentName', 'relationship', 'teacherUids',
+            'active', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.id) &&
+          data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120 &&
+          data.studentNumber is string && data.studentNumber.size() <= 30 &&
+          isValidClassId(data.classId) &&
+          data.parentUid is string && data.parentUid.size() <= 128 &&
+          data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+          data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 40 &&
+          isValidStringList(data.teacherUids, 10) &&
+          data.active is bool &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(studentId) && (
         isAdmin() ||
         isPrincipal() ||
@@ -492,16 +428,41 @@ service cloud.firestore {
       allow list: if isBootstrappedAdmin() || isBootstrappedPrincipal() || (
         isEmailVerified() && (existing().parentUid == request.auth.uid || request.auth.uid in existing().teacherUids)
       );
-      allow create: if isValidId(studentId) && isAdmin() && isValidStudent(incoming()) &&
+      allow create: if isValidId(studentId) && isEmailVerified() && isValidStudent(incoming()) &&
         incoming().id == studentId &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().parentUid == request.auth.uid &&
+            incoming().active == true &&
+            (
+              (exists(/databases/$(database)/documents/classes/$(incoming().classId)) && incoming().teacherUids == get(/databases/$(database)/documents/classes/$(incoming().classId)).data.teacherUids) ||
+              (!exists(/databases/$(database)/documents/classes/$(incoming().classId)) && incoming().teacherUids.size() == 0)
+            ) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified'
+          )
+        );
       allow update: if isValidId(studentId) && isEmailVerified() && isValidStudent(incoming()) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
           isAdmin() ||
+          (
+            (existing().parentUid == '' || existing().parentUid == request.auth.uid) &&
+            incoming().parentUid == request.auth.uid &&
+            incoming().classId == existing().classId &&
+            incoming().studentName == existing().studentName &&
+            incoming().studentNumber == existing().studentNumber &&
+            incoming().active == existing().active &&
+            incoming().teacherUids == existing().teacherUids &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['parentUid', 'parentName', 'relationship', 'updatedAt'])
+          ) ||
           (
             exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
             get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
@@ -526,6 +487,25 @@ service cloud.firestore {
 
     // 5. Rubric Config Collection (Admin editable form & indicators)
     match /rubric_config/{configId} {
+      function isValidRubricConfig(data) {
+        return data.keys().hasAll([
+            'title', 'subtitle', 'instructions', 'reflectionPrompts',
+            'indicators', 'categories', 'updatedBy', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'title', 'subtitle', 'instructions', 'reflectionPrompts',
+            'indicators', 'categories', 'updatedBy', 'updatedAt'
+          ]) &&
+          data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+          data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 200 &&
+          data.instructions is list && data.instructions.size() <= 15 &&
+          data.reflectionPrompts is list && data.reflectionPrompts.size() <= 10 &&
+          data.indicators is list && data.indicators.size() >= 1 && data.indicators.size() <= 30 &&
+          data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 10 &&
+          data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(configId) && isSignedIn();
       allow list: if isSignedIn();
       allow create: if isValidId(configId) && isAdmin() && isValidRubricConfig(incoming()) && incoming().updatedAt == request.time;
@@ -535,6 +515,37 @@ service cloud.firestore {
 
     // 6. Daily Assessments Collection (Real-Time Sync between Parent & Class Teacher)
     match /daily_assessments/{assessmentId} {
+      function isValidDailyAssessment(data) {
+        return data.keys().hasAll([
+            'studentId', 'studentName', 'parentUid', 'parentName',
+            'classId', 'teacherUids', 'date', 'weekNumber',
+            'parentChecks', 'parentNotes', 'teacherChecks', 'teacherNotes',
+            'integrityFlag', 'adminNote', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'studentId', 'studentName', 'parentUid', 'parentName',
+            'classId', 'teacherUids', 'date', 'weekNumber',
+            'parentChecks', 'parentNotes', 'teacherChecks', 'teacherNotes',
+            'integrityFlag', 'adminNote', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.studentId) &&
+          data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+          data.parentUid is string && data.parentUid.size() <= 128 &&
+          data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+          isValidClassId(data.classId) &&
+          isValidStringList(data.teacherUids, 10) &&
+          data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+          data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
+          data.parentChecks is map && data.parentChecks.size() <= 30 &&
+          data.parentNotes is map && data.parentNotes.size() <= 30 &&
+          data.teacherChecks is map && data.teacherChecks.size() <= 30 &&
+          data.teacherNotes is map && data.teacherNotes.size() <= 30 &&
+          data.integrityFlag is bool &&
+          data.adminNote is string && data.adminNote.size() <= 500 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(assessmentId) && (
         isAdmin() ||
         isPrincipal() ||
@@ -611,6 +622,43 @@ service cloud.firestore {
 
     // 7. Weekly Reflections Collection (Parent weekly reflection & Teacher feedback)
     match /weekly_reflections/{reflectionId} {
+      function isValidWeeklyReflection(data) {
+        return data.keys().hasAll([
+            'studentId', 'studentName', 'parentUid', 'parentName',
+            'classId', 'teacherUids', 'weekNumber',
+            'goodBehavior', 'needsGuidance', 'appreciation',
+            'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
+            'adminNote', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'studentId', 'studentName', 'parentUid', 'parentName',
+            'classId', 'teacherUids', 'weekNumber',
+            'goodBehavior', 'characterGrowth', 'needsGuidance',
+            'specialExperience', 'parentSuggestions', 'appreciation',
+            'parentSignatureDate', 'teacherFeedback', 'integrityFlag',
+            'adminNote', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.studentId) &&
+          data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120 &&
+          data.parentUid is string && data.parentUid.size() <= 128 &&
+          data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+          isValidClassId(data.classId) &&
+          isValidStringList(data.teacherUids, 10) &&
+          data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 53 &&
+          data.goodBehavior is string && data.goodBehavior.size() <= 1000 &&
+          (!('characterGrowth' in data) || (data.characterGrowth is string && data.characterGrowth.size() <= 1000)) &&
+          data.needsGuidance is string && data.needsGuidance.size() <= 1000 &&
+          (!('specialExperience' in data) || (data.specialExperience is string && data.specialExperience.size() <= 1000)) &&
+          (!('parentSuggestions' in data) || (data.parentSuggestions is string && data.parentSuggestions.size() <= 1000)) &&
+          data.appreciation is string && data.appreciation.size() <= 1000 &&
+          data.parentSignatureDate is string && data.parentSignatureDate.size() <= 40 &&
+          data.teacherFeedback is string && data.teacherFeedback.size() <= 1000 &&
+          data.integrityFlag is bool &&
+          data.adminNote is string && data.adminNote.size() <= 500 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
       allow get: if isValidId(reflectionId) && (
         isAdmin() ||
         isPrincipal() ||
@@ -648,7 +696,10 @@ service cloud.firestore {
           (
             request.auth.uid in get(/databases/$(database)/documents/students/$(incoming().studentId)).data.teacherUids &&
             incoming().goodBehavior == '' &&
+            (!('characterGrowth' in incoming()) || incoming().characterGrowth == '') &&
             incoming().needsGuidance == '' &&
+            (!('specialExperience' in incoming()) || incoming().specialExperience == '') &&
+            (!('parentSuggestions' in incoming()) || incoming().parentSuggestions == '') &&
             incoming().appreciation == '' &&
             incoming().parentSignatureDate == '' &&
             incoming().integrityFlag == false &&
@@ -670,7 +721,11 @@ service cloud.firestore {
                 get(/databases/$(database)/documents/students/$(existing().studentId)).data.parentUid == request.auth.uid
               )
             ) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['goodBehavior', 'needsGuidance', 'appreciation', 'parentSignatureDate', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'goodBehavior', 'characterGrowth', 'needsGuidance',
+              'specialExperience', 'parentSuggestions', 'appreciation',
+              'parentSignatureDate', 'updatedAt'
+            ])
           ) ||
           (
             (
@@ -688,6 +743,29 @@ service cloud.firestore {
 
     // 8. Activity Logs Collection (Real-Time User Activity Stream for Admin)
     match /activity_logs/{logId} {
+      function isValidActivityLog(data) {
+        return data.keys().hasAll([
+            'actorUid', 'actorName', 'actorRole', 'actorClass',
+            'actionType', 'targetType', 'targetId', 'summary',
+            'severity', 'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'actorUid', 'actorName', 'actorRole', 'actorClass',
+            'actionType', 'targetType', 'targetId', 'summary',
+            'severity', 'createdAt'
+          ]) &&
+          isValidId(data.actorUid) &&
+          data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+          data.actorRole in ['pending', 'orangtua', 'guru', 'kepala_sekolah', 'admin'] &&
+          data.actorClass is string && data.actorClass.size() <= 20 &&
+          data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 50 &&
+          data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 50 &&
+          data.targetId is string && data.targetId.size() <= 128 &&
+          data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+          data.severity in ['info', 'warning', 'violation'] &&
+          data.createdAt is timestamp;
+      }
+
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isBootstrappedAdmin();
       allow create: if isValidId(logId) && isEmailVerified() && isValidActivityLog(incoming()) &&

@@ -46,7 +46,7 @@ export const dirtyDozenCases = [
     collection: 'daily_assessments',
     operation: 'list',
     actor: { uid: 'teacher_1a', email: 't1a@example.com', email_verified: true },
-    targetDoc: { classId: '3A', teacherUids: ['teacher_3a'], parentUid: 'parent_3a' },
+    targetDoc: { classId: '3.1', teacherUids: ['teacher_3a'], parentUid: 'parent_3a' },
     expected: 'PERMISSION_DENIED',
   },
   {
