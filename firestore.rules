@@ -105,7 +105,18 @@ service cloud.firestore {
           get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.claimedUid == ''
         )
       );
-      allow update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow update: if isValidId(uid) && isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            isPrincipal() &&
+            request.auth.uid == uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName'])
+          )
+        );
       allow delete: if isValidId(uid) && isBootstrappedAdmin() && uid != request.auth.uid;
     }
 
@@ -121,7 +132,7 @@ service cloud.firestore {
           data.keys().hasOnly([
             'uid', 'email', 'fullName', 'role', 'requestedRole', 'status',
             'assignedClasses', 'requestedClass', 'requestedStudentId', 'requestedStudentName',
-            'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy',
+            'relationship', 'nipOrId', 'phone', 'rejectionReason', 'verifiedBy',
             'createdAt', 'updatedAt'
           ]) &&
           isValidId(data.uid) &&
@@ -136,6 +147,7 @@ service cloud.firestore {
           data.requestedStudentName is string && data.requestedStudentName.size() <= 120 &&
           data.relationship is string && data.relationship.size() <= 40 &&
           data.nipOrId is string && data.nipOrId.size() <= 40 &&
+          (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
           data.rejectionReason is string && data.rejectionReason.size() <= 300 &&
           data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
           data.createdAt is timestamp &&
@@ -223,7 +235,26 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'role', 'requestedRole', 'status', 'assignedClasses',
               'requestedClass', 'requestedStudentId', 'requestedStudentName',
-              'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy', 'updatedAt'
+              'relationship', 'nipOrId', 'phone', 'rejectionReason', 'verifiedBy', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            existing().status in ['verified', 'pending'] &&
+            incoming().role == existing().role &&
+            incoming().requestedRole == existing().requestedRole &&
+            incoming().status == existing().status &&
+            incoming().assignedClasses == existing().assignedClasses &&
+            incoming().requestedClass == existing().requestedClass &&
+            incoming().requestedStudentName == existing().requestedStudentName &&
+            incoming().rejectionReason == existing().rejectionReason &&
+            incoming().verifiedBy == existing().verifiedBy &&
+            (
+              (!('requestedStudentId' in existing()) && !('requestedStudentId' in incoming())) ||
+              ('requestedStudentId' in existing() && 'requestedStudentId' in incoming() && incoming().requestedStudentId == existing().requestedStudentId)
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'relationship', 'nipOrId', 'phone', 'updatedAt'
             ])
           )
         );
@@ -344,6 +375,15 @@ service cloud.firestore {
             classId in get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.assignedClasses &&
             request.auth.uid in incoming().teacherUids &&
             incoming().diff(existing()).affectedKeys().hasOnly(['teacherUids', 'updatedAt'])
+          ) ||
+          (
+            isEmailVerified() &&
+            request.auth.uid in existing().teacherUids &&
+            incoming().name == existing().name &&
+            incoming().grade == existing().grade &&
+            incoming().teacherUids == existing().teacherUids &&
+            incoming().teacherNames.size() == existing().teacherNames.size() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['teacherNames', 'updatedAt'])
           )
         );
       allow delete: if isValidClassId(classId) && isAdmin();

@@ -15,7 +15,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { updateProfile } from 'firebase/auth';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
@@ -2400,3 +2401,120 @@ export function subscribeActiveAnnouncementsForRole(
     (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
   );
 }
+
+// Self-service profile editing for all users
+export async function updateOwnProfile(params: {
+  profile: UserProfile;
+  fullName: string;
+  relationship?: string;
+  nipOrId?: string;
+  phone?: string;
+}) {
+  const cleanName = clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX);
+  if (cleanName.length < 2) {
+    throw new Error('Nama lengkap minimal 2 karakter.');
+  }
+
+  const isParent =
+    params.profile.role === 'orangtua' ||
+    (params.profile.role === 'pending' && params.profile.requestedRole === 'orangtua');
+
+  const cleanRelationship = isParent
+    ? clampStr(params.relationship, VALIDATION_LIMITS.RELATIONSHIP_MAX) || 'Orang Tua/Wali'
+    : params.profile.relationship;
+  const cleanNipOrId = isParent
+    ? params.profile.nipOrId
+    : clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX);
+  const cleanPhone = clampStr(params.phone, VALIDATION_LIMITS.PHONE_MAX);
+
+  const uid = params.profile.uid;
+  const path = `users/${uid}`;
+
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      fullName: cleanName,
+      relationship: cleanRelationship,
+      nipOrId: cleanNipOrId,
+      phone: cleanPhone,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (params.profile.role === 'admin' && cleanName !== params.profile.fullName) {
+      const adminRef = doc(db, 'admins', uid);
+      const adminSnap = await getDoc(adminRef);
+      if (adminSnap.exists()) {
+        await updateDoc(adminRef, { displayName: cleanName });
+      }
+    } else if (params.profile.role === 'kepala_sekolah' && cleanName !== params.profile.fullName) {
+      const principalRef = doc(db, 'principals', uid);
+      const principalSnap = await getDoc(principalRef);
+      if (principalSnap.exists()) {
+        await updateDoc(principalRef, { displayName: cleanName });
+      }
+    } else if (params.profile.role === 'orangtua' && params.profile.status === 'verified') {
+      const linkedSnap = await getDocs(
+        query(collection(db, 'students'), where('parentUid', '==', uid))
+      );
+      if (!linkedSnap.empty) {
+        const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+        linkedSnap.forEach((sDoc) => {
+          ops.push((batch) =>
+            batch.update(sDoc.ref, {
+              parentName: cleanName,
+              relationship: cleanRelationship,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        });
+        await commitBatchOps(ops);
+      }
+    } else if (
+      params.profile.role === 'guru' &&
+      params.profile.status === 'verified' &&
+      cleanName !== params.profile.fullName
+    ) {
+      for (const cid of params.profile.assignedClasses) {
+        const cleanCid = sanitizeClassDocId(cid);
+        const classRef = doc(db, 'classes', cleanCid);
+        const classSnap = await getDoc(classRef);
+        if (classSnap.exists()) {
+          const cData = classSnap.data() as ClassRoom;
+          const uids = Array.isArray(cData.teacherUids) ? cData.teacherUids : [];
+          const idx = uids.indexOf(uid);
+          if (idx >= 0) {
+            const existingNames = Array.isArray(cData.teacherNames) ? cData.teacherNames : [];
+            const nextNames = uids.map((_, i) =>
+              i === idx ? cleanName : existingNames[i] || 'Guru Kelas'
+            );
+            await updateDoc(classRef, {
+              teacherNames: nextNames,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    }
+
+    if (auth.currentUser && auth.currentUser.uid === uid && auth.currentUser.displayName !== cleanName) {
+      try {
+        await updateProfile(auth.currentUser, { displayName: cleanName });
+      } catch {
+        // Non-blocking Auth displayName sync
+      }
+    }
+
+    await logActivity({
+      actorUid: uid,
+      actorName: cleanName,
+      actorRole: params.profile.role,
+      actorClass: params.profile.assignedClasses.join(', ') || params.profile.requestedClass,
+      actionType: 'PROFILE_UPDATED',
+      targetType: 'user',
+      targetId: uid,
+      summary: `${cleanName} memperbarui data profil akun.`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+

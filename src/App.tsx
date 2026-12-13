@@ -6,7 +6,7 @@ import {
   signOut,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { BookOpen, LayoutDashboard, LogOut, Megaphone } from 'lucide-react';
+import { BookOpen, LayoutDashboard, LogOut, Megaphone, UserCog } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -45,6 +45,7 @@ import {
 } from './types';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthPortal } from './components/AuthPortal';
+import { EditProfileModal } from './components/EditProfileModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { getAnnouncementVersionKey, InfoBlastModal } from './components/InfoBlastModal';
 import { ManualBook, ManualRoleTab } from './components/ManualBook';
@@ -83,6 +84,7 @@ function MainApp() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [ackAnnKeys, setAckAnnKeys] = useState<string[]>([]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const claimedAttemptedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -108,6 +110,7 @@ function MainApp() {
       if (!user) {
         claimedAttemptedUidRef.current = null;
         setUserProfile(null);
+        setProfileModalOpen(false);
         setProfileLoading(false);
       }
     });
@@ -319,6 +322,7 @@ function MainApp() {
 
   const handleLogout = async () => {
     setActivePage('dashboard');
+    setProfileModalOpen(false);
     await signOut(auth);
   };
 
@@ -389,13 +393,18 @@ function MainApp() {
           </span>
         </div>
 
-        <div className="hidden lg:flex items-center gap-3 text-xs text-slate-600 truncate">
+        <button
+          type="button"
+          onClick={() => setProfileModalOpen(true)}
+          title="Klik untuk mengedit profil Anda"
+          className="hidden xl:flex items-center gap-2.5 text-xs text-slate-600 truncate rounded-lg px-2.5 py-1.5 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-[#1B365D]"
+        >
           <span className="font-semibold text-slate-900 truncate">{userProfile.fullName}</span>
           <span aria-hidden="true">·</span>
           <span className="whitespace-nowrap">{roleDisplay}</span>
           <span aria-hidden="true">·</span>
           <span className="font-mono text-slate-500 truncate">{userProfile.email}</span>
-        </div>
+        </button>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <nav
@@ -438,6 +447,17 @@ function MainApp() {
               <span>Info Sekolah ({announcements.length})</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setProfileModalOpen(true)}
+            aria-label="Edit Profil"
+            title="Edit Profil Akun"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#1B365D]"
+          >
+            <UserCog className="w-3.5 h-3.5 text-[#1B365D]" />
+            <span className="hidden sm:inline">Edit Profil</span>
+          </button>
 
           <button
             type="button"
@@ -520,6 +540,13 @@ function MainApp() {
           onAcknowledgeAndClose={handleAcknowledgeAnnouncements}
         />
       )}
+
+      <EditProfileModal
+        isOpen={profileModalOpen}
+        profile={userProfile}
+        linkedStudents={userProfile.role === 'orangtua' ? students : []}
+        onClose={() => setProfileModalOpen(false)}
+      />
     </div>
   );
 }

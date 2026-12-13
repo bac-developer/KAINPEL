@@ -41,6 +41,7 @@
         "requestedStudentName": { "type": "string", "maxLength": 120 },
         "relationship": { "type": "string", "maxLength": 40 },
         "nipOrId": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 30 },
         "rejectionReason": { "type": "string", "maxLength": 300 },
         "verifiedBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },

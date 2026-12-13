@@ -1280,6 +1280,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td className="py-3 px-4">
                           <p className="font-semibold text-slate-900">{u.fullName}</p>
                           <p className="font-mono text-slate-500">{u.email}</p>
+                          {u.phone && (
+                            <p className="font-mono text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                              {u.phone}
+                            </p>
+                          )}
                           {u.uid.startsWith('pre_') && (
                             <p className="text-[11px] text-slate-400 mt-0.5">
                               Ditambahkan Admin · Menunggu login Google pertama

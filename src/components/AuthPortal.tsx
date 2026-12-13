@@ -12,10 +12,12 @@ import {
   RefreshCw,
   ShieldCheck,
   UserCheck,
+  UserCog,
   UserPlus,
   Users,
   XCircle,
 } from 'lucide-react';
+import { EditProfileModal } from './EditProfileModal';
 import { ManualBook } from './ManualBook';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -102,6 +104,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const [formError, setFormError] = useState('');
   const [logoFailed, setLogoFailed] = useState(false);
   const [showManualBook, setShowManualBook] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
 
   useEffect(() => {
     if (firebaseUser?.displayName && !fullName) {
@@ -507,6 +510,25 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                 </span>
               </div>
             </div>
+
+            {!isRejected && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#0F2942] bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                >
+                  <UserCog className="w-3.5 h-3.5" />
+                  <span>Edit Profil Saya</span>
+                </button>
+              </div>
+            )}
+
+            <EditProfileModal
+              isOpen={profileModalOpen}
+              profile={userProfile}
+              onClose={() => setProfileModalOpen(false)}
+            />
 
             {isRejected && (
               <form onSubmit={handleCompleteRegistration} className="space-y-4">

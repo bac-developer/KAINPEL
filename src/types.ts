@@ -15,6 +15,7 @@ export const VALIDATION_LIMITS = {
   STUDENT_NUM_MAX: 30,
   RELATIONSHIP_MAX: 40,
   NIP_MAX: 40,
+  PHONE_MAX: 30,
   REASON_MAX: 300,
   NOTE_MAX: 300,
   REFLECTION_MAX: 1000,
@@ -39,6 +40,7 @@ export interface UserProfile {
   requestedStudentName: string;
   relationship: string;
   nipOrId: string;
+  phone?: string;
   rejectionReason: string;
   verifiedBy: string;
   createdAt: Timestamp | null;
