@@ -777,5 +777,56 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(logId) && isAdmin();
     }
+
+    // 9. Announcements Collection (Info Blast from Admin to Orang Tua & Guru)
+    match /announcements/{announcementId} {
+      function isValidAnnouncement(data) {
+        return data.keys().hasAll([
+            'title', 'message', 'targetRoles', 'priority',
+            'active', 'senderUid', 'senderName', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'title', 'message', 'targetRoles', 'priority',
+            'active', 'senderUid', 'senderName', 'createdAt', 'updatedAt'
+          ]) &&
+          data.title is string && data.title.size() >= 2 && data.title.size() <= 150 &&
+          data.message is string && data.message.size() >= 2 && data.message.size() <= 2000 &&
+          data.targetRoles is list && data.targetRoles.size() >= 1 && data.targetRoles.size() <= 2 &&
+          data.targetRoles.hasOnly(['orangtua', 'guru']) &&
+          data.priority in ['info', 'important', 'urgent'] &&
+          data.active is bool &&
+          isValidId(data.senderUid) &&
+          data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(announcementId) && (
+        isAdmin() ||
+        (
+          isEmailVerified() &&
+          existing().active == true &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in existing().targetRoles
+        )
+      );
+      allow list: if isAdmin() || (
+        isEmailVerified() &&
+        existing().active == true &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in existing().targetRoles
+      );
+      allow create: if isValidId(announcementId) && isAdmin() && isValidAnnouncement(incoming()) &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(announcementId) && isAdmin() && isValidAnnouncement(incoming()) &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
   }
 }

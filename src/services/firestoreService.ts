@@ -35,6 +35,9 @@ import {
 import {
   ActivityLog,
   ActivitySeverity,
+  Announcement,
+  AnnouncementPriority,
+  AnnouncementTargetRole,
   ChecklistStatus,
   CheckValue,
   ClassRoom,
@@ -2194,5 +2197,206 @@ export function subscribeClassRoster(
         handleFirestoreError(err, OperationType.GET, path);
       }
     }
+  );
+}
+
+// Info Blast (Announcements)
+export async function adminCreateAnnouncement(params: {
+  adminUid: string;
+  adminName: string;
+  title: string;
+  message: string;
+  targetRoles: AnnouncementTargetRole[];
+  priority: AnnouncementPriority;
+}) {
+  const cleanTitle = clampStr(params.title, VALIDATION_LIMITS.ANNOUNCEMENT_TITLE_MAX);
+  const cleanMessage = clampStr(params.message, VALIDATION_LIMITS.ANNOUNCEMENT_MESSAGE_MAX);
+  const uniqueTargets = Array.from(
+    new Set(params.targetRoles.filter((r): r is AnnouncementTargetRole => r === 'orangtua' || r === 'guru'))
+  ).slice(0, 2);
+
+  if (cleanTitle.length < 2) {
+    throw new Error('Judul pengumuman minimal 2 karakter.');
+  }
+  if (cleanMessage.length < 2) {
+    throw new Error('Isi pengumuman minimal 2 karakter.');
+  }
+  if (uniqueTargets.length === 0) {
+    throw new Error('Pilih minimal satu sasaran penerima (Orang Tua atau Guru).');
+  }
+
+  const id = sanitizeId(`ann_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `announcements/${id}`;
+
+  try {
+    await setDoc(doc(db, 'announcements', id), {
+      title: cleanTitle,
+      message: cleanMessage,
+      targetRoles: uniqueTargets,
+      priority: params.priority,
+      active: true,
+      senderUid: sanitizeId(params.adminUid),
+      senderName: clampStr(params.adminName, VALIDATION_LIMITS.NAME_MAX) || 'Admin Sekolah',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: 'INFO_BLAST_SENT',
+      targetType: 'announcement',
+      targetId: id,
+      summary: `Admin mengirim Info Blast "${cleanTitle}" kepada ${uniqueTargets
+        .map((r) => (r === 'orangtua' ? 'Orang Tua/Wali' : 'Guru Kelas'))
+        .join(' & ')}.`,
+      severity: params.priority === 'urgent' ? 'warning' : 'info',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function adminUpdateAnnouncement(params: {
+  adminUid: string;
+  adminName: string;
+  announcementId: string;
+  title: string;
+  message: string;
+  targetRoles: AnnouncementTargetRole[];
+  priority: AnnouncementPriority;
+  active: boolean;
+}) {
+  const id = sanitizeId(params.announcementId);
+  const path = `announcements/${id}`;
+  const cleanTitle = clampStr(params.title, VALIDATION_LIMITS.ANNOUNCEMENT_TITLE_MAX);
+  const cleanMessage = clampStr(params.message, VALIDATION_LIMITS.ANNOUNCEMENT_MESSAGE_MAX);
+  const uniqueTargets = Array.from(
+    new Set(params.targetRoles.filter((r): r is AnnouncementTargetRole => r === 'orangtua' || r === 'guru'))
+  ).slice(0, 2);
+
+  if (cleanTitle.length < 2) {
+    throw new Error('Judul pengumuman minimal 2 karakter.');
+  }
+  if (cleanMessage.length < 2) {
+    throw new Error('Isi pengumuman minimal 2 karakter.');
+  }
+  if (uniqueTargets.length === 0) {
+    throw new Error('Pilih minimal satu sasaran penerima.');
+  }
+
+  try {
+    await updateDoc(doc(db, 'announcements', id), {
+      title: cleanTitle,
+      message: cleanMessage,
+      targetRoles: uniqueTargets,
+      priority: params.priority,
+      active: params.active,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: 'INFO_BLAST_UPDATED',
+      targetType: 'announcement',
+      targetId: id,
+      summary: `Admin memperbarui Info Blast "${cleanTitle}" (status: ${params.active ? 'Aktif' : 'Nonaktif'}).`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminResendAnnouncement(params: {
+  adminUid: string;
+  adminName: string;
+  announcement: Announcement;
+}) {
+  if (!params.announcement.id) return;
+  const id = sanitizeId(params.announcement.id);
+  const path = `announcements/${id}`;
+  try {
+    await updateDoc(doc(db, 'announcements', id), {
+      active: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: 'INFO_BLAST_RESENT',
+      targetType: 'announcement',
+      targetId: id,
+      summary: `Admin mengirim ulang popup Info Blast "${params.announcement.title}".`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteAnnouncement(params: {
+  adminUid: string;
+  adminName: string;
+  announcement: Announcement;
+}) {
+  if (!params.announcement.id) return;
+  const id = sanitizeId(params.announcement.id);
+  const path = `announcements/${id}`;
+  try {
+    await deleteDoc(doc(db, 'announcements', id));
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: 'INFO_BLAST_DELETED',
+      targetType: 'announcement',
+      targetId: id,
+      summary: `Admin menghapus Info Blast "${params.announcement.title}".`,
+      severity: 'warning',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeAllAnnouncements(cb: (items: Announcement[]) => void) {
+  const q = query(collection(db, 'announcements'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as Announcement), id: d.id }))),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
+  );
+}
+
+export function subscribeActiveAnnouncementsForRole(
+  role: AnnouncementTargetRole,
+  cb: (items: Announcement[]) => void
+) {
+  const q = query(
+    collection(db, 'announcements'),
+    where('active', '==', true),
+    where('targetRoles', 'array-contains', role),
+    limit(20)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ ...(d.data() as Announcement), id: d.id }));
+      list.sort((a, b) => {
+        const aTime = a.updatedAt?.toMillis?.() || a.createdAt?.toMillis?.() || 0;
+        const bTime = b.updatedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0;
+        return bTime - aTime;
+      });
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'announcements')
   );
 }

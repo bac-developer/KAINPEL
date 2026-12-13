@@ -6,7 +6,7 @@ import {
   signOut,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { BookOpen, LayoutDashboard, LogOut } from 'lucide-react';
+import { BookOpen, LayoutDashboard, LogOut, Megaphone } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -23,6 +23,8 @@ import {
   ensurePrincipalBootstrap,
   logActivity,
   subscribeActivityLogs,
+  subscribeActiveAnnouncementsForRole,
+  subscribeAllAnnouncements,
   subscribeAllUsers,
   subscribeAssessmentsByRole,
   subscribeClasses,
@@ -33,6 +35,7 @@ import {
 } from './services/firestoreService';
 import {
   ActivityLog,
+  Announcement,
   ClassRoom,
   DailyAssessment,
   RubricConfig,
@@ -43,6 +46,7 @@ import {
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthPortal } from './components/AuthPortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { getAnnouncementVersionKey, InfoBlastModal } from './components/InfoBlastModal';
 import { ManualBook, ManualRoleTab } from './components/ManualBook';
 import { ParentDashboard } from './components/ParentDashboard';
 import { PrincipalDashboard } from './components/PrincipalDashboard';
@@ -76,6 +80,9 @@ function MainApp() {
   const [assessments, setAssessments] = useState<DailyAssessment[]>([]);
   const [reflections, setReflections] = useState<WeeklyReflection[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [ackAnnKeys, setAckAnnKeys] = useState<string[]>([]);
+  const [infoModalOpen, setInfoModalOpen] = useState(false);
   const claimedAttemptedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -166,6 +173,9 @@ function MainApp() {
       setAssessments([]);
       setReflections([]);
       setActivityLogs([]);
+      setAnnouncements([]);
+      setAckAnnKeys([]);
+      setInfoModalOpen(false);
       return;
     }
 
@@ -181,12 +191,54 @@ function MainApp() {
     if (role === 'admin') {
       unsubs.push(subscribeAllUsers(setAllUsers));
       unsubs.push(subscribeActivityLogs(setActivityLogs));
+      unsubs.push(subscribeAllAnnouncements(setAnnouncements));
+    } else if (role === 'orangtua' || role === 'guru') {
+      try {
+        const stored = window.localStorage.getItem(`kebopkrian_ack_ann_${firebaseUser.uid}`);
+        const parsed = stored ? JSON.parse(stored) : [];
+        setAckAnnKeys(Array.isArray(parsed) ? parsed : []);
+      } catch {
+        setAckAnnKeys([]);
+      }
+      unsubs.push(subscribeActiveAnnouncementsForRole(role, setAnnouncements));
+    } else {
+      setAnnouncements([]);
     }
 
     return () => {
       unsubs.forEach((fn) => fn());
     };
   }, [authReady, firebaseUser, userProfile]);
+
+  useEffect(() => {
+    if (!userProfile || userProfile.status !== 'verified') return;
+    if (userProfile.role !== 'orangtua' && userProfile.role !== 'guru') return;
+    if (announcements.length === 0) {
+      setInfoModalOpen(false);
+      return;
+    }
+    const ackSet = new Set(ackAnnKeys);
+    const hasUnread = announcements.some((item) => !ackSet.has(getAnnouncementVersionKey(item)));
+    if (hasUnread) {
+      setInfoModalOpen(true);
+    }
+  }, [announcements, ackAnnKeys, userProfile]);
+
+  const handleAcknowledgeAnnouncements = () => {
+    const uid = firebaseUser?.uid;
+    const nextKeys = Array.from(
+      new Set([...ackAnnKeys, ...announcements.map((item) => getAnnouncementVersionKey(item))])
+    ).slice(-100);
+    setAckAnnKeys(nextKeys);
+    if (uid) {
+      try {
+        window.localStorage.setItem(`kebopkrian_ack_ann_${uid}`, JSON.stringify(nextKeys));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    setInfoModalOpen(false);
+  };
 
   const mapAuthErrorMessage = (err: unknown): string => {
     const code = (err as { code?: string })?.code;
@@ -313,6 +365,14 @@ function MainApp() {
       ? 'kepala_sekolah'
       : 'orangtua';
 
+  const isParentOrTeacher = userProfile.role === 'orangtua' || userProfile.role === 'guru';
+  const ackSet = new Set(ackAnnKeys);
+  const unreadAnnKeys = new Set(
+    announcements
+      .map((item) => getAnnouncementVersionKey(item))
+      .filter((key) => !ackSet.has(key))
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Bar Contract: 3 zones */}
@@ -368,6 +428,17 @@ function MainApp() {
             </button>
           </nav>
 
+          {isParentOrTeacher && announcements.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setInfoModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B365D] bg-white border border-[#1B365D]/30 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Info Sekolah ({announcements.length})</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleLogout}
@@ -398,6 +469,7 @@ function MainApp() {
                 reflections={reflections}
                 rubric={rubric}
                 activityLogs={activityLogs}
+                announcements={announcements}
               />
             )}
             {userProfile.role === 'kepala_sekolah' && (
@@ -438,6 +510,16 @@ function MainApp() {
           <span>Pemantauan Nilai-Nilai Kebopkrian</span>
         </div>
       </footer>
+
+      {isParentOrTeacher && (
+        <InfoBlastModal
+          isOpen={infoModalOpen}
+          announcements={announcements}
+          unreadKeys={unreadAnnKeys}
+          userRole={userProfile.role as 'orangtua' | 'guru'}
+          onAcknowledgeAndClose={handleAcknowledgeAnnouncements}
+        />
+      )}
     </div>
   );
 }

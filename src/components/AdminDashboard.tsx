@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import {
   Activity,
   AlertTriangle,
+  Bell,
   BookOpenCheck,
   CheckCircle2,
   Download,
@@ -10,10 +11,14 @@ import {
   FileCheck2,
   FileSpreadsheet,
   GraduationCap,
+  Info,
+  Megaphone,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -35,11 +40,15 @@ import {
 } from '../constants/rubricDefaults';
 import {
   adminBulkImportStudents,
+  adminCreateAnnouncement,
   adminCreateUser,
+  adminDeleteAnnouncement,
   adminDeleteDailyAssessment,
   adminDeleteStudent,
+  adminResendAnnouncement,
   adminSaveRubricConfig,
   adminSaveStudent,
+  adminUpdateAnnouncement,
   adminVerifyOrUpdateUser,
   BulkImportStudentRow,
   ensureLatestDefaultRubric,
@@ -51,6 +60,9 @@ import {
 } from '../services/firestoreService';
 import {
   ActivityLog,
+  Announcement,
+  AnnouncementPriority,
+  AnnouncementTargetRole,
   ClassRoom,
   DailyAssessment,
   RubricConfig,
@@ -72,6 +84,7 @@ interface AdminDashboardProps {
   reflections: WeeklyReflection[];
   rubric: RubricConfig;
   activityLogs: ActivityLog[];
+  announcements: Announcement[];
 }
 
 type AdminTab =
@@ -81,7 +94,8 @@ type AdminTab =
   | 'staff'
   | 'students'
   | 'assessments'
-  | 'rubric';
+  | 'rubric'
+  | 'announcements';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   adminProfile,
@@ -92,6 +106,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   reflections,
   rubric,
   activityLogs,
+  announcements,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('monitoring');
   const [toastMsg, setToastMsg] = useState('');
@@ -184,6 +199,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   });
   const [rubricLoadedFromProps, setRubricLoadedFromProps] = useState(false);
   const [savingRubric, setSavingRubric] = useState(false);
+
+  // Info Blast (Announcements) state
+  const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annMessage, setAnnMessage] = useState('');
+  const [annTargetPreset, setAnnTargetPreset] = useState<'both' | 'orangtua' | 'guru'>('both');
+  const [annPriority, setAnnPriority] = useState<AnnouncementPriority>('info');
+  const [annActive, setAnnActive] = useState(true);
+  const [annError, setAnnError] = useState('');
+  const [savingAnn, setSavingAnn] = useState(false);
+  const [deleteAnnTarget, setDeleteAnnTarget] = useState<Announcement | null>(null);
+  const [deletingAnn, setDeletingAnn] = useState(false);
 
   React.useEffect(() => {
     if (!hasCheckedRubricMigrationRef.current) {
@@ -815,6 +842,123 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   const verifiedParents = users.filter((u) => u.role === 'orangtua' && u.status === 'verified');
+  const activeAnnouncementsCount = announcements.filter((a) => a.active).length;
+
+  const resetAnnForm = () => {
+    setEditingAnnouncement(null);
+    setAnnTitle('');
+    setAnnMessage('');
+    setAnnTargetPreset('both');
+    setAnnPriority('info');
+    setAnnActive(true);
+    setAnnError('');
+  };
+
+  const startEditAnnouncement = (item: Announcement) => {
+    setEditingAnnouncement(item);
+    setAnnTitle(item.title);
+    setAnnMessage(item.message);
+    if (item.targetRoles.includes('orangtua') && item.targetRoles.includes('guru')) {
+      setAnnTargetPreset('both');
+    } else if (item.targetRoles.includes('guru')) {
+      setAnnTargetPreset('guru');
+    } else {
+      setAnnTargetPreset('orangtua');
+    }
+    setAnnPriority(item.priority || 'info');
+    setAnnActive(item.active);
+    setAnnError('');
+  };
+
+  const handleSubmitAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAnnError('');
+    setSavingAnn(true);
+    const targetRoles: AnnouncementTargetRole[] =
+      annTargetPreset === 'both'
+        ? ['orangtua', 'guru']
+        : annTargetPreset === 'orangtua'
+        ? ['orangtua']
+        : ['guru'];
+
+    try {
+      if (editingAnnouncement?.id) {
+        await adminUpdateAnnouncement({
+          adminUid: adminProfile.uid,
+          adminName: adminProfile.fullName,
+          announcementId: editingAnnouncement.id,
+          title: annTitle,
+          message: annMessage,
+          targetRoles,
+          priority: annPriority,
+          active: annActive,
+        });
+        showToast('Info Blast berhasil diperbarui.');
+      } else {
+        await adminCreateAnnouncement({
+          adminUid: adminProfile.uid,
+          adminName: adminProfile.fullName,
+          title: annTitle,
+          message: annMessage,
+          targetRoles,
+          priority: annPriority,
+        });
+        showToast('Info Blast berhasil dikirim dan tampil sebagai popup untuk penerima.');
+      }
+      resetAnnForm();
+    } catch (err) {
+      setAnnError(err instanceof Error ? err.message : 'Gagal mengirim Info Blast.');
+    } finally {
+      setSavingAnn(false);
+    }
+  };
+
+  const handleToggleAnnouncementActive = async (item: Announcement) => {
+    if (!item.id) return;
+    await adminUpdateAnnouncement({
+      adminUid: adminProfile.uid,
+      adminName: adminProfile.fullName,
+      announcementId: item.id,
+      title: item.title,
+      message: item.message,
+      targetRoles: item.targetRoles,
+      priority: item.priority,
+      active: !item.active,
+    });
+    showToast(
+      !item.active
+        ? `Info Blast "${item.title}" diaktifkan kembali.`
+        : `Info Blast "${item.title}" dinonaktifkan.`
+    );
+  };
+
+  const handleResendAnnouncement = async (item: Announcement) => {
+    await adminResendAnnouncement({
+      adminUid: adminProfile.uid,
+      adminName: adminProfile.fullName,
+      announcement: item,
+    });
+    showToast(`Popup Info Blast "${item.title}" dikirim ulang ke seluruh penerima target.`);
+  };
+
+  const handleConfirmDeleteAnnouncement = async () => {
+    if (!deleteAnnTarget) return;
+    setDeletingAnn(true);
+    try {
+      await adminDeleteAnnouncement({
+        adminUid: adminProfile.uid,
+        adminName: adminProfile.fullName,
+        announcement: deleteAnnTarget,
+      });
+      if (editingAnnouncement?.id === deleteAnnTarget.id) {
+        resetAnnForm();
+      }
+      showToast(`Info Blast "${deleteAnnTarget.title}" berhasil dihapus.`);
+      setDeleteAnnTarget(null);
+    } finally {
+      setDeletingAnn(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -858,6 +1002,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             { id: 'students', label: 'Siswa & Kelas', icon: Users },
             { id: 'assessments', label: 'Audit Penilaian', icon: FileCheck2 },
             { id: 'rubric', label: 'Bentuk & Rubrik', icon: BookOpenCheck },
+            {
+              id: 'announcements',
+              label: `Info Blast${activeAnnouncementsCount > 0 ? ` (${activeAnnouncementsCount})` : ''}`,
+              icon: Megaphone,
+            },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1740,6 +1889,295 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {/* TAB 6: INFO BLAST (PENGUMUMAN POPUP KE ORANG TUA & GURU) */}
+      {activeTab === 'announcements' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Form Composer */}
+          <form
+            onSubmit={handleSubmitAnnouncement}
+            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4 h-fit"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingAnnouncement ? 'Edit Info Blast' : 'Kirim Info Blast Baru'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Informasi langsung muncul sebagai popup resmi saat Orang Tua atau Guru membuka aplikasi.
+                </p>
+              </div>
+              {editingAnnouncement && (
+                <button
+                  type="button"
+                  onClick={resetAnnForm}
+                  className="text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
+
+            {annError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">
+                {annError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Judul Pengumuman
+              </label>
+              <input
+                type="text"
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                maxLength={150}
+                placeholder="Contoh: Jadwal Pengisian Refleksi Mingguan"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Sasaran Penerima Popup
+              </label>
+              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+                {(
+                  [
+                    { id: 'both', label: 'Semua (Ortu & Guru)' },
+                    { id: 'orangtua', label: 'Orang Tua' },
+                    { id: 'guru', label: 'Guru Kelas' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAnnTargetPreset(opt.id)}
+                    className={`px-2 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap truncate ${
+                      annTargetPreset === opt.id
+                        ? 'bg-white text-[#1B365D] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                Tingkat Prioritas
+              </label>
+              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+                {(
+                  [
+                    { id: 'info', label: 'Info Umum' },
+                    { id: 'important', label: 'Penting' },
+                    { id: 'urgent', label: 'Mendesak' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAnnPriority(opt.id)}
+                    className={`px-2 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      annPriority === opt.id
+                        ? 'bg-white text-[#1B365D] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-medium text-slate-700">
+                  Isi Pesan Pengumuman
+                </label>
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                  {annMessage.length}/2000
+                </span>
+              </div>
+              <textarea
+                rows={5}
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                maxLength={2000}
+                placeholder="Tuliskan pengumuman lengkap yang akan dibaca oleh Orang Tua dan Guru..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#1B365D]"
+                required
+              />
+            </div>
+
+            {editingAnnouncement && (
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={annActive}
+                  onChange={(e) => setAnnActive(e.target.checked)}
+                />
+                <span>Aktifkan dan tampilkan sebagai popup ke penerima</span>
+              </label>
+            )}
+
+            <button
+              type="submit"
+              disabled={savingAnn}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {savingAnn
+                  ? 'Mengirim...'
+                  : editingAnnouncement
+                  ? 'Simpan Perubahan Info Blast'
+                  : 'Kirim Info Blast Sekarang'}
+              </span>
+            </button>
+          </form>
+
+          {/* Sent Announcements History */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Riwayat Info Blast Sekolah ({announcements.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Kelola pengumuman aktif, kirim ulang popup untuk informasi penting, atau nonaktifkan info lama.
+                </p>
+              </div>
+            </div>
+
+            {announcements.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <Megaphone className="w-8 h-8 text-slate-300 mx-auto" />
+                <p className="text-sm font-semibold text-slate-700">Belum Ada Info Blast Terkirim</p>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Gunakan formulir di sebelah kiri untuk mengirimkan pengumuman resmi yang akan muncul sebagai popup bagi Orang Tua dan Guru.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {announcements.map((item) => {
+                  const targetLabel =
+                    item.targetRoles.includes('orangtua') && item.targetRoles.includes('guru')
+                      ? 'Orang Tua & Guru'
+                      : item.targetRoles.includes('guru')
+                      ? 'Guru Kelas'
+                      : 'Orang Tua / Wali';
+                  const priorityLabel =
+                    item.priority === 'urgent'
+                      ? 'Mendesak'
+                      : item.priority === 'important'
+                      ? 'Penting'
+                      : 'Info Umum';
+                  const PriorityIcon =
+                    item.priority === 'urgent'
+                      ? AlertTriangle
+                      : item.priority === 'important'
+                      ? Bell
+                      : Info;
+                  const priorityColor =
+                    item.priority === 'urgent'
+                      ? 'text-red-700'
+                      : item.priority === 'important'
+                      ? 'text-amber-700'
+                      : 'text-[#1B365D]';
+                  const updatedStr = item.updatedAt?.toDate
+                    ? item.updatedAt.toDate().toLocaleString('id-ID', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Baru saja';
+
+                  return (
+                    <div key={item.id} className="p-5 space-y-3 hover:bg-slate-50/50 transition-colors">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className={`inline-flex items-center gap-1 font-semibold ${priorityColor}`}>
+                              <PriorityIcon className="w-3.5 h-3.5" />
+                              <span>{priorityLabel}</span>
+                            </span>
+                            <span className="text-slate-400" aria-hidden="true">·</span>
+                            <span className="text-slate-600">Sasaran: {targetLabel}</span>
+                            <span className="text-slate-400" aria-hidden="true">·</span>
+                            <span
+                              className={`font-semibold ${
+                                item.active ? 'text-emerald-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {item.active ? 'Aktif (Popup Tampil)' : 'Nonaktif'}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900">{item.title}</h3>
+                        </div>
+
+                        <span className="text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
+                          {updatedStr}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                        {item.message}
+                      </p>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-slate-500">
+                          Pengirim: {item.senderName}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleResendAnnouncement(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1B365D] border border-[#1B365D] rounded-md hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Kirim Ulang Popup</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAnnouncementActive(item)}
+                            className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            {item.active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => startEditAnnouncement(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteAnnTarget(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 border border-red-300 rounded-md hover:bg-red-50 whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Hapus</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* MODAL: EDIT / VERIFY USER */}
@@ -2633,6 +3071,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               );
             })()}
+          </div>
+        </div>
+      )}
+      {/* MODAL: CONFIRM DELETE INFO BLAST */}
+      {deleteAnnTarget && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-6 h-6 text-red-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">Hapus Info Blast?</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Pengumuman <strong>{deleteAnnTarget.title}</strong> akan dihapus permanen dan tidak akan tampil lagi pada akun Orang Tua maupun Guru.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                disabled={deletingAnn}
+                onClick={() => setDeleteAnnTarget(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingAnn}
+                onClick={handleConfirmDeleteAnnouncement}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deletingAnn ? 'Menghapus...' : 'Hapus Permanen'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -22,6 +22,8 @@ export const VALIDATION_LIMITS = {
   SUMMARY_MAX: 400,
   RUBRIC_TITLE_MAX: 150,
   RUBRIC_SUBTITLE_MAX: 200,
+  ANNOUNCEMENT_TITLE_MAX: 150,
+  ANNOUNCEMENT_MESSAGE_MAX: 2000,
 } as const;
 
 export interface UserProfile {
@@ -191,4 +193,20 @@ export interface ActivityLog {
   summary: string;
   severity: ActivitySeverity;
   createdAt: Timestamp | null;
+}
+
+export type AnnouncementPriority = 'info' | 'important' | 'urgent';
+export type AnnouncementTargetRole = 'orangtua' | 'guru';
+
+export interface Announcement {
+  id?: string;
+  title: string;
+  message: string;
+  targetRoles: AnnouncementTargetRole[];
+  priority: AnnouncementPriority;
+  active: boolean;
+  senderUid: string;
+  senderName: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
 }

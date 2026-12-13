@@ -304,6 +304,33 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "School-wide info blast announcement sent by Admin to Orang Tua and Guru users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "targetRoles": { "type": "array" },
+        "priority": { "type": "string", "enum": ["info", "important", "urgent"] },
+        "active": { "type": "boolean" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "message",
+        "targetRoles",
+        "priority",
+        "active",
+        "senderUid",
+        "senderName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -350,6 +377,10 @@
     "/activity_logs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "Real-time user activity log monitored by Admin."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Info blast announcements sent by Admin and displayed as popups to Orang Tua and Guru."
     }
   }
 }
