@@ -27,3 +27,4 @@
 10. **Non-Admin Rubric Tampering**: Teacher or Parent attempts to update `/rubric_config/default` to alter indicators.
 11. **Non-Admin Assessment Deletion**: Parent or Teacher attempts to delete `/daily_assessments/{id}` to erase low scores.
 12. **Client Timestamp Forgery**: User creates `/activity_logs/{id}` with a backdated `createdAt` timestamp (`!= request.time`) or `actorUid != request.auth.uid`.
+13. **Duplicate Student Claim Hijack**: Parent B attempts to overwrite `/student_claims/{claimId}` or `/students/{studentId}` already owned by Parent A.

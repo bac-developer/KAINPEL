@@ -121,6 +121,20 @@
         "updatedAt"
       ]
     },
+    "StudentClaim": {
+      "title": "StudentClaim",
+      "description": "Non-PII uniqueness lock ensuring each student can only be registered by one parent account.",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 20, "pattern": "^[0-9]+\\.[0-9]+$|^[a-zA-Z0-9_\\-]+$" },
+        "normalizedName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "claimedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimId", "studentId", "classId", "normalizedName", "claimedByUid", "updatedAt"]
+    },
     "RubricConfig": {
       "title": "RubricConfig",
       "description": "Editable Kebopkrian character rubric, indicators, and scoring categories.",
@@ -362,6 +376,10 @@
     "/students/{studentId}": {
       "schema": { "$ref": "#/entities/Student" },
       "description": "Student roster linking parent UID and class teacher UIDs."
+    },
+    "/student_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/StudentClaim" },
+      "description": "Non-PII student claim uniqueness locks enforcing one parent account per student."
     },
     "/rubric_config/{configId}": {
       "schema": { "$ref": "#/entities/RubricConfig" },

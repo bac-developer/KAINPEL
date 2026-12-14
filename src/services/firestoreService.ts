@@ -90,6 +90,105 @@ export function normalizeClassId(raw: string): string {
   return mapLegacyClassId(raw).slice(0, VALIDATION_LIMITS.CLASS_ID_MAX);
 }
 
+export function normalizeStudentNameForClaim(name: string): string {
+  return (name || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+export function buildStudentNameClaimId(classId: string, studentName: string): string {
+  const safeClass = sanitizeClassDocId(classId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const normName = normalizeStudentNameForClaim(studentName).replace(/\s+/g, '_');
+  return sanitizeId(`nm_${safeClass}__${normName || 'siswa'}`);
+}
+
+export function buildStudentIdClaimId(studentId: string): string {
+  return sanitizeId(`sid_${sanitizeId(studentId)}`);
+}
+
+async function syncStudentClaimForStudent(student: {
+  id: string;
+  classId: string;
+  studentName: string;
+  parentUid: string;
+}) {
+  try {
+    const cleanId = sanitizeId(student.id);
+    const cleanClass = sanitizeClassDocId(student.classId);
+    const normName =
+      clampStr(normalizeStudentNameForClaim(student.studentName), VALIDATION_LIMITS.NAME_MAX) || 'siswa';
+    const idClaimId = buildStudentIdClaimId(cleanId);
+    const nameClaimId = buildStudentNameClaimId(cleanClass, student.studentName);
+    const claimIds = Array.from(new Set([idClaimId, nameClaimId]));
+
+    if (!student.parentUid || student.parentUid.trim() === '') {
+      for (const cid of claimIds) {
+        const ref = doc(db, 'student_claims', cid);
+        const snap = await getDoc(ref);
+        if (snap.exists() && (snap.data()?.studentId === cleanId || cid === idClaimId)) {
+          await deleteDoc(ref);
+        }
+      }
+      return;
+    }
+
+    const claimedByUid = sanitizeId(student.parentUid);
+    for (const cid of claimIds) {
+      await setDoc(doc(db, 'student_claims', cid), {
+        claimId: cid,
+        studentId: cleanId,
+        classId: cleanClass,
+        normalizedName: normName,
+        claimedByUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn('Student claim sync warning:', err);
+  }
+}
+
+async function backfillStudentClaimsIfEmpty() {
+  try {
+    const existingClaims = await getDocs(query(collection(db, 'student_claims'), limit(1)));
+    if (!existingClaims.empty) return;
+    const studentsSnap = await getDocs(collection(db, 'students'));
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    for (const sDoc of studentsSnap.docs) {
+      const sData = sDoc.data() as Student;
+      if (!sData.parentUid || sData.parentUid.trim() === '') continue;
+      const cleanId = sanitizeId(sData.id || sDoc.id);
+      const cleanClass = sanitizeClassDocId(sData.classId);
+      const normName =
+        clampStr(normalizeStudentNameForClaim(sData.studentName), VALIDATION_LIMITS.NAME_MAX) || 'siswa';
+      const claimedByUid = sanitizeId(sData.parentUid);
+      const claimIds = Array.from(
+        new Set([buildStudentIdClaimId(cleanId), buildStudentNameClaimId(cleanClass, sData.studentName)])
+      );
+      for (const cid of claimIds) {
+        ops.push((batch) => {
+          batch.set(doc(db, 'student_claims', cid), {
+            claimId: cid,
+            studentId: cleanId,
+            classId: cleanClass,
+            normalizedName: normName,
+            claimedByUid,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      }
+    }
+    if (ops.length > 0) {
+      await commitBatchOps(ops);
+    }
+  } catch (err) {
+    console.warn('Student claims backfill skipped:', err);
+  }
+}
+
 async function commitBatchOps(
   ops: Array<(batch: ReturnType<typeof writeBatch>) => void>
 ) {
@@ -377,6 +476,7 @@ export async function seedInitialSchoolData(adminUid: string) {
     } else {
       await migrateLegacyClassNamesIfNeeded(adminUid);
     }
+    await backfillStudentClaimsIfEmpty();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'rubric_config/default');
   }
@@ -574,7 +674,7 @@ export async function registerUserProfile(params: {
   relationship: string;
   nipOrId: string;
   isResubmit?: boolean;
-}) {
+}): Promise<{ autoRejected: boolean; rejectionReason?: string }> {
   const path = `users/${params.uid}`;
   const cleanClass = clampStr(params.requestedClass, VALIDATION_LIMITS.CLASS_ID_MAX) || '1.1';
   const cleanName = clampStr(params.fullName, VALIDATION_LIMITS.NAME_MAX);
@@ -586,12 +686,136 @@ export async function registerUserProfile(params: {
   const cleanNip = clampStr(params.nipOrId, VALIDATION_LIMITS.NIP_MAX);
   const selectedStudentId = params.requestedStudentId ? sanitizeId(params.requestedStudentId) : '';
 
+  const performAutoRejectRegistration = async (studentLabel: string): Promise<string> => {
+    const displayStudent = clampStr(studentLabel || cleanStudentName || 'Siswa', VALIDATION_LIMITS.NAME_MAX);
+    const rejectionReason = clampStr(
+      `Ditolak otomatis oleh sistem: Murid "${displayStudent}" (Kelas ${cleanClass}) sudah terdaftar dengan akun lain. Pilih murid lain yang belum terdaftar atau masuk menggunakan akun yang sudah terhubung.`,
+      VALIDATION_LIMITS.REASON_MAX
+    );
+
+    const userRef = doc(db, 'users', params.uid);
+    const existingSnap = await getDoc(userRef);
+
+    if (existingSnap.exists()) {
+      await updateDoc(userRef, {
+        fullName: cleanName,
+        role: 'pending',
+        requestedRole: 'orangtua',
+        status: 'rejected',
+        assignedClasses: [],
+        requestedClass: cleanClass,
+        requestedStudentId: selectedStudentId,
+        requestedStudentName: displayStudent,
+        relationship: cleanRel,
+        nipOrId: cleanNip,
+        rejectionReason,
+        verifiedBy: 'auto_system',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(userRef, {
+        uid: params.uid,
+        email: clampStr(params.email, VALIDATION_LIMITS.EMAIL_MAX),
+        fullName: cleanName,
+        role: 'pending',
+        requestedRole: 'orangtua',
+        status: 'rejected',
+        assignedClasses: [],
+        requestedClass: cleanClass,
+        requestedStudentId: selectedStudentId,
+        requestedStudentName: displayStudent,
+        relationship: cleanRel,
+        nipOrId: cleanNip,
+        rejectionReason,
+        verifiedBy: 'auto_system',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await logActivity({
+      actorUid: params.uid,
+      actorName: cleanName,
+      actorRole: 'pending',
+      actorClass: cleanClass,
+      actionType: 'AUTO_REGISTRATION_REJECTED',
+      targetType: 'user',
+      targetId: params.uid,
+      summary: `Sistem menolak otomatis pendaftaran ${cleanName} (${params.email}) karena murid "${displayStudent}" di Kelas ${cleanClass} sudah terdaftar dengan akun lain.`,
+      severity: 'warning',
+    });
+
+    return rejectionReason;
+  };
+
   try {
     if (params.requestedRole === 'orangtua') {
+      const normalizedInputName = normalizeStudentNameForClaim(cleanStudentName);
+      let effectiveSelectedStudentId = selectedStudentId;
+      let resolvedStudentName = cleanStudentName;
+
+      // 1. Check class roster (catches already-linked roster students by ID or by typed name)
+      const rosterSnap = await getDoc(doc(db, 'class_rosters', sanitizeClassDocId(cleanClass)));
+      if (rosterSnap.exists()) {
+        const rosterData = rosterSnap.data() as ClassRoster;
+        const rosterList = Array.isArray(rosterData.students) ? rosterData.students : [];
+
+        if (selectedStudentId) {
+          const matchedById = rosterList.find((s) => s.id === selectedStudentId);
+          if (matchedById) {
+            resolvedStudentName = resolvedStudentName || matchedById.studentName;
+            if (matchedById.linked) {
+              const reason = await performAutoRejectRegistration(matchedById.studentName);
+              return { autoRejected: true, rejectionReason: reason };
+            }
+          }
+        }
+
+        if (normalizedInputName) {
+          const matchedByName = rosterList.find(
+            (s) => normalizeStudentNameForClaim(s.studentName) === normalizedInputName
+          );
+          if (matchedByName) {
+            resolvedStudentName = matchedByName.studentName;
+            if (matchedByName.linked) {
+              const reason = await performAutoRejectRegistration(matchedByName.studentName);
+              return { autoRejected: true, rejectionReason: reason };
+            }
+            if (!effectiveSelectedStudentId) {
+              effectiveSelectedStudentId = sanitizeId(matchedByName.id);
+            }
+          }
+        }
+      }
+
+      // 2. Check non-PII student_claims locks (catches self-registered duplicates even before admin sync)
+      const normNameForClaim =
+        clampStr(normalizeStudentNameForClaim(resolvedStudentName || cleanStudentName), VALIDATION_LIMITS.NAME_MAX) ||
+        'siswa';
+      const nameClaimId = buildStudentNameClaimId(cleanClass, resolvedStudentName || cleanStudentName);
+      const nameClaimSnap = await getDoc(doc(db, 'student_claims', nameClaimId));
+      if (nameClaimSnap.exists()) {
+        const claimData = nameClaimSnap.data();
+        if (claimData?.claimedByUid && claimData.claimedByUid !== params.uid) {
+          const reason = await performAutoRejectRegistration(resolvedStudentName || cleanStudentName);
+          return { autoRejected: true, rejectionReason: reason };
+        }
+      }
+
+      const idClaimId = effectiveSelectedStudentId ? buildStudentIdClaimId(effectiveSelectedStudentId) : '';
+      const idClaimSnap = idClaimId ? await getDoc(doc(db, 'student_claims', idClaimId)) : null;
+      if (idClaimSnap?.exists()) {
+        const claimData = idClaimSnap.data();
+        if (claimData?.claimedByUid && claimData.claimedByUid !== params.uid) {
+          const reason = await performAutoRejectRegistration(resolvedStudentName || cleanStudentName);
+          return { autoRejected: true, rejectionReason: reason };
+        }
+      }
+
       const targetStudentId =
-        selectedStudentId ||
+        effectiveSelectedStudentId ||
         sanitizeId(`stu_${params.uid.slice(0, 16)}_${Date.now().toString(36)}`);
-      const isLinkingExisting = Boolean(selectedStudentId);
+      const isLinkingExisting = Boolean(effectiveSelectedStudentId);
 
       let teacherUids: string[] = [];
       if (!isLinkingExisting) {
@@ -605,6 +829,7 @@ export async function registerUserProfile(params: {
       const batch = writeBatch(db);
       const userRef = doc(db, 'users', params.uid);
       const stuRef = doc(db, 'students', targetStudentId);
+      const finalStudentName = clampStr(resolvedStudentName || cleanStudentName || `Siswa (${cleanName})`, VALIDATION_LIMITS.NAME_MAX);
 
       if (params.isResubmit) {
         batch.update(userRef, {
@@ -615,7 +840,7 @@ export async function registerUserProfile(params: {
           assignedClasses: [cleanClass],
           requestedClass: cleanClass,
           requestedStudentId: targetStudentId,
-          requestedStudentName: cleanStudentName,
+          requestedStudentName: finalStudentName,
           relationship: cleanRel,
           nipOrId: cleanNip,
           rejectionReason: '',
@@ -633,7 +858,7 @@ export async function registerUserProfile(params: {
           assignedClasses: [cleanClass],
           requestedClass: cleanClass,
           requestedStudentId: targetStudentId,
-          requestedStudentName: cleanStudentName,
+          requestedStudentName: finalStudentName,
           relationship: cleanRel,
           nipOrId: cleanNip,
           rejectionReason: '',
@@ -653,7 +878,7 @@ export async function registerUserProfile(params: {
       } else {
         batch.set(stuRef, {
           id: targetStudentId,
-          studentName: cleanStudentName || `Siswa (${cleanName})`,
+          studentName: finalStudentName,
           studentNumber: '',
           classId: cleanClass,
           parentUid: params.uid,
@@ -666,7 +891,47 @@ export async function registerUserProfile(params: {
         });
       }
 
-      await batch.commit();
+      const targetIdClaimId = buildStudentIdClaimId(targetStudentId);
+      const claimIdsToWrite = Array.from(new Set([targetIdClaimId, nameClaimId]));
+      for (const cid of claimIdsToWrite) {
+        const claimRef = doc(db, 'student_claims', cid);
+        const existingClaimSnap =
+          cid === nameClaimId ? nameClaimSnap : cid === idClaimId ? idClaimSnap : null;
+        if (existingClaimSnap?.exists() && existingClaimSnap.data()?.claimedByUid === params.uid) {
+          batch.update(claimRef, {
+            classId: cleanClass,
+            normalizedName: normNameForClaim,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(claimRef, {
+            claimId: cid,
+            studentId: targetStudentId,
+            classId: cleanClass,
+            normalizedName: normNameForClaim,
+            claimedByUid: params.uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      try {
+        await batch.commit();
+      } catch (commitErr) {
+        const rawCommitMsg =
+          commitErr instanceof Error ? commitErr.message.toLowerCase() : String(commitErr).toLowerCase();
+        if (
+          rawCommitMsg.includes('permission') ||
+          rawCommitMsg.includes('already-exists') ||
+          rawCommitMsg.includes('failed-precondition') ||
+          rawCommitMsg.includes('not-found') ||
+          rawCommitMsg.includes('no document to update')
+        ) {
+          const reason = await performAutoRejectRegistration(finalStudentName);
+          return { autoRejected: true, rejectionReason: reason };
+        }
+        throw commitErr;
+      }
 
       await logActivity({
         actorUid: params.uid,
@@ -676,9 +941,9 @@ export async function registerUserProfile(params: {
         actionType: 'PARENT_AUTO_VERIFIED',
         targetType: 'user',
         targetId: params.uid,
-        summary: `Orang Tua/Wali ${cleanName} mendaftar untuk kelas ${cleanClass}${cleanStudentName ? ` (Siswa: ${cleanStudentName})` : ''} dan langsung aktif tanpa persetujuan admin.`,
+        summary: `Orang Tua/Wali ${cleanName} mendaftar untuk kelas ${cleanClass}${finalStudentName ? ` (Siswa: ${finalStudentName})` : ''} dan langsung aktif tanpa persetujuan admin.`,
       });
-      return;
+      return { autoRejected: false };
     }
 
     const ref = doc(db, 'users', params.uid);
@@ -726,18 +991,10 @@ export async function registerUserProfile(params: {
       targetId: params.uid,
       summary: `Pengajuan registrasi sebagai Guru Kelas untuk kelas ${cleanClass}.`,
     });
+    return { autoRejected: false };
   } catch (err) {
-    const rawMsg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-    if (
-      params.requestedRole === 'orangtua' &&
-      selectedStudentId &&
-      (rawMsg.includes('permission') || rawMsg.includes('not-found') || rawMsg.includes('no document to update'))
-    ) {
-      throw new Error(
-        'Siswa yang dipilih sudah terhubung dengan akun orang tua lain atau belum tersedia. Silakan pilih siswa lain atau pilih opsi ketik manual.'
-      );
-    }
     handleFirestoreError(err, OperationType.WRITE, path);
+    return { autoRejected: false };
   }
 }
 
@@ -938,9 +1195,11 @@ export async function adminVerifyOrUpdateUser(params: {
       if (studentToUpdate) {
         affectedClasses.add(studentToUpdate.classId);
         linkedStudentIdForInvite = studentToUpdate.id;
+        const nextStuName = byTargetId ? studentToUpdate.studentName : stuName;
+        const nextClassId = byTargetId ? studentToUpdate.classId : targetClassId;
         await updateDoc(doc(db, 'students', studentToUpdate.id), {
-          studentName: byTargetId ? studentToUpdate.studentName : stuName,
-          classId: byTargetId ? studentToUpdate.classId : targetClassId,
+          studentName: nextStuName,
+          classId: nextClassId,
           parentUid: params.targetUser.uid,
           parentName: cleanParentName,
           relationship: cleanRel,
@@ -948,6 +1207,12 @@ export async function adminVerifyOrUpdateUser(params: {
           updatedAt: serverTimestamp(),
         });
         await syncStudentParentUidOnRecords(studentToUpdate.id, params.targetUser.uid, cleanParentName);
+        await syncStudentClaimForStudent({
+          id: studentToUpdate.id,
+          classId: nextClassId,
+          studentName: nextStuName,
+          parentUid: params.targetUser.uid,
+        });
       } else {
         const studentId = sanitizeId(`stu_${params.targetUser.uid.slice(0, 16)}_${Date.now().toString(36)}`);
         linkedStudentIdForInvite = studentId;
@@ -963,6 +1228,12 @@ export async function adminVerifyOrUpdateUser(params: {
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        });
+        await syncStudentClaimForStudent({
+          id: studentId,
+          classId: targetClassId,
+          studentName: stuName,
+          parentUid: params.targetUser.uid,
         });
       }
     }
@@ -1145,6 +1416,12 @@ export async function adminCreateUser(params: {
           updatedAt: serverTimestamp(),
         });
         await syncStudentParentUidOnRecords(unlinkedMatch.id, preUserId, cleanName);
+        await syncStudentClaimForStudent({
+          id: unlinkedMatch.id,
+          classId: unlinkedMatch.classId || targetClassId,
+          studentName: unlinkedMatch.studentName,
+          parentUid: preUserId,
+        });
         linkedStudentId = unlinkedMatch.id;
         linkedStudentIds = [unlinkedMatch.id];
       } else {
@@ -1163,6 +1440,12 @@ export async function adminCreateUser(params: {
           active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        });
+        await syncStudentClaimForStudent({
+          id: studentId,
+          classId: targetClassId,
+          studentName: stuName,
+          parentUid: preUserId,
         });
 
         linkedStudentId = studentId;
@@ -1283,6 +1566,12 @@ export async function superAdminDeleteUser(params: {
         updatedAt: serverTimestamp(),
       });
       await syncStudentParentUidOnRecords(sDoc.id, '', 'Belum Terhubung');
+      await syncStudentClaimForStudent({
+        id: sDoc.id,
+        classId: sData.classId,
+        studentName: sData.studentName,
+        parentUid: '',
+      });
       if (sData.classId) {
         affectedClasses.add(sData.classId);
       }
@@ -1403,6 +1692,22 @@ export async function checkAndClaimEmailInvite(firebaseUser: {
             parentUid: firebaseUser.uid,
             updatedAt: serverTimestamp(),
           });
+          const claimIds = Array.from(
+            new Set([
+              buildStudentIdClaimId(invite.linkedStudentId),
+              buildStudentNameClaimId(stuData.classId, stuData.studentName),
+            ])
+          );
+          for (const cid of claimIds) {
+            const cRef = doc(db, 'student_claims', cid);
+            const cSnap = await getDoc(cRef);
+            if (cSnap.exists() && cSnap.data()?.claimedByUid === invite.preUserId) {
+              batch.update(cRef, {
+                claimedByUid: firebaseUser.uid,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
         }
       }
     }
@@ -1491,6 +1796,7 @@ export async function adminSaveStudent(params: {
       : params.previousClassId;
 
     if (existingSnap.exists()) {
+      const prevStudent = existingSnap.data() as Student;
       await updateDoc(doc(db, 'students', id), {
         studentName: clampStr(params.studentName, VALIDATION_LIMITS.NAME_MAX),
         studentNumber: clampStr(params.studentNumber, VALIDATION_LIMITS.STUDENT_NUM_MAX),
@@ -1502,6 +1808,17 @@ export async function adminSaveStudent(params: {
         active: params.active,
         updatedAt: serverTimestamp(),
       });
+      if (
+        prevStudent.classId !== params.classId ||
+        normalizeStudentNameForClaim(prevStudent.studentName) !== normalizeStudentNameForClaim(params.studentName)
+      ) {
+        await syncStudentClaimForStudent({
+          id,
+          classId: prevStudent.classId,
+          studentName: prevStudent.studentName,
+          parentUid: '',
+        });
+      }
     } else {
       await setDoc(doc(db, 'students', id), {
         id,
@@ -1517,6 +1834,13 @@ export async function adminSaveStudent(params: {
         updatedAt: serverTimestamp(),
       });
     }
+
+    await syncStudentClaimForStudent({
+      id,
+      classId: params.classId,
+      studentName: params.studentName,
+      parentUid: params.parentUid,
+    });
 
     // Keep unclaimed guru invites for this class synced with the student ID
     const preTeachers = params.allUsers.filter(
@@ -1758,6 +2082,12 @@ export async function adminDeleteStudent(params: {
   const path = `students/${params.student.id}`;
   try {
     await deleteDoc(doc(db, 'students', params.student.id));
+    await syncStudentClaimForStudent({
+      id: params.student.id,
+      classId: params.student.classId,
+      studentName: params.student.studentName,
+      parentUid: '',
+    });
     await syncClassRosterFromStudents(params.student.classId);
     await logActivity({
       actorUid: params.adminUid,

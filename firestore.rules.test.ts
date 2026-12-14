@@ -116,4 +116,14 @@ export const dirtyDozenCases = [
     payload: { actorUid: 'other_uid', createdAt: '2020-01-01T00:00:00Z', severity: 'violation' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 'DD-13',
+    name: 'Duplicate Student Claim Hijack on /student_claims/{claimId}',
+    collection: 'student_claims',
+    operation: 'update',
+    actor: { uid: 'parent_2', email: 'parent2@example.com', email_verified: true },
+    targetDoc: { claimedByUid: 'parent_1', studentId: 'stu_1' },
+    payload: { claimedByUid: 'parent_2' },
+    expected: 'PERMISSION_DENIED',
+  },
 ];

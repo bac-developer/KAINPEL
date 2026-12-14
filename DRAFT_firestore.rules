@@ -186,6 +186,15 @@ service cloud.firestore {
                 incoming().requestedStudentId.size() >= 1 &&
                 getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.parentUid == request.auth.uid &&
                 getAfter(/databases/$(database)/documents/students/$(incoming().requestedStudentId)).data.classId == incoming().requestedClass
+              ) ||
+              (
+                incoming().role == 'pending' &&
+                incoming().status == 'rejected' &&
+                incoming().requestedRole == 'orangtua' &&
+                incoming().assignedClasses.size() == 0 &&
+                incoming().verifiedBy == 'auto_system' &&
+                incoming().rejectionReason.size() >= 1 &&
+                incoming().rejectionReason.size() <= 300
               )
             )
           ) ||
@@ -239,6 +248,22 @@ service cloud.firestore {
               'fullName', 'role', 'requestedRole', 'status', 'assignedClasses',
               'requestedClass', 'requestedStudentId', 'requestedStudentName',
               'relationship', 'nipOrId', 'phone', 'rejectionReason', 'verifiedBy', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            existing().status != 'verified' &&
+            incoming().role == 'pending' &&
+            incoming().status == 'rejected' &&
+            incoming().requestedRole == 'orangtua' &&
+            incoming().assignedClasses.size() == 0 &&
+            incoming().verifiedBy == 'auto_system' &&
+            incoming().rejectionReason.size() >= 1 &&
+            incoming().rejectionReason.size() <= 300 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'role', 'requestedRole', 'status', 'assignedClasses',
+              'requestedClass', 'requestedStudentId', 'requestedStudentName',
+              'relationship', 'nipOrId', 'rejectionReason', 'verifiedBy', 'updatedAt'
             ])
           ) ||
           (
@@ -526,6 +551,60 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    // 4b. Student Claims Collection (Non-PII Uniqueness Lock: 1 Parent Account per Student)
+    match /student_claims/{claimId} {
+      function isValidStudentClaim(data) {
+        return data.keys().hasAll([
+            'claimId', 'studentId', 'classId', 'normalizedName', 'claimedByUid', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'claimId', 'studentId', 'classId', 'normalizedName', 'claimedByUid', 'updatedAt'
+          ]) &&
+          isValidId(data.claimId) &&
+          isValidId(data.studentId) &&
+          isValidClassId(data.classId) &&
+          data.normalizedName is string && data.normalizedName.size() >= 1 && data.normalizedName.size() <= 120 &&
+          isValidId(data.claimedByUid) &&
+          data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(claimId) && isEmailVerified();
+      allow list: if isAdmin();
+      allow create: if isValidId(claimId) && isEmailVerified() && isValidStudentClaim(incoming()) &&
+        incoming().claimId == claimId &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().claimedByUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+            getAfter(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(claimId) && isEmailVerified() && isValidStudentClaim(incoming()) &&
+        incoming().claimId == existing().claimId &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().claimedByUid == request.auth.uid &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().studentId == existing().studentId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'normalizedName', 'updatedAt'])
+          ) ||
+          (
+            exists(/databases/$(database)/documents/email_invites/$(myInviteKey())) &&
+            get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.email == request.auth.token.email.lower() &&
+            existing().claimedByUid == get(/databases/$(database)/documents/email_invites/$(myInviteKey())).data.preUserId &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().studentId == existing().studentId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(claimId) && isAdmin();
     }
 
     // 5. Rubric Config Collection (Admin editable form & indicators)

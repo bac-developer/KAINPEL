@@ -1327,6 +1327,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <span className="text-emerald-700">Terverifikasi</span>
                           ) : u.status === 'pending' ? (
                             <span className="text-amber-700">Menunggu Verifikasi</span>
+                          ) : u.verifiedBy === 'auto_system' ? (
+                            <span className="text-red-700" title={u.rejectionReason || undefined}>
+                              Ditolak Sistem
+                            </span>
                           ) : (
                             <span className="text-red-700">Ditolak</span>
                           )}

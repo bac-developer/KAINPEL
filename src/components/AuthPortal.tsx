@@ -25,7 +25,11 @@ import {
   isBootstrappedAdminEmail,
   SCHOOL_CONTACT_LINE,
 } from '../constants/rubricDefaults';
-import { registerUserProfile, subscribeClassRoster } from '../services/firestoreService';
+import {
+  normalizeStudentNameForClaim,
+  registerUserProfile,
+  subscribeClassRoster,
+} from '../services/firestoreService';
 import { ClassRoom, ClassRoster, UserProfile } from '../types';
 import bogotaLogo from '../assets/images/logo_bogota.png';
 
@@ -151,6 +155,20 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   const classOptions = classes.length > 0 ? classes : DEFAULT_CLASSES;
   const rosterStudents = classRoster?.students || [];
   const hasRosterEntries = rosterStudents.length > 0;
+  const selectedRosterStudent = requestedStudentId
+    ? rosterStudents.find((s) => s.id === requestedStudentId)
+    : undefined;
+  const typedMatchedRosterStudent =
+    !selectedRosterStudent && requestedStudentName.trim()
+      ? rosterStudents.find(
+          (s) =>
+            normalizeStudentNameForClaim(s.studentName) ===
+            normalizeStudentNameForClaim(requestedStudentName)
+        )
+      : undefined;
+  const matchedTakenRosterStudent =
+    (selectedRosterStudent?.linked ? selectedRosterStudent : undefined) ||
+    (typedMatchedRosterStudent?.linked ? typedMatchedRosterStudent : undefined);
 
   const handleSelectLandingRole = (roleId: LandingRoleOption) => {
     setIntendedRole(roleId);
@@ -220,7 +238,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         return;
       }
 
-      await registerUserProfile({
+      const regResult = await registerUserProfile({
         uid: activeUser.uid,
         email: activeUser.email || '',
         fullName: cleanName,
@@ -232,6 +250,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
         nipOrId: nipOrId.trim(),
         isResubmit: Boolean(userProfile && userProfile.status === 'rejected'),
       });
+      if (regResult?.autoRejected && regResult.rejectionReason) {
+        setFormError(regResult.rejectionReason);
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Gagal mengirim pendaftaran.');
     } finally {
@@ -412,6 +433,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
   // Pending or Rejected Verification View
   if (firebaseUser && userProfile && userProfile.status !== 'verified') {
     const isRejected = userProfile.status === 'rejected';
+    const isAutoRejected = isRejected && userProfile.verifiedBy === 'auto_system';
 
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
@@ -451,12 +473,16 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
               )}
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  {isRejected
+                  {isAutoRejected
+                    ? 'Pendaftaran Ditolak Otomatis oleh Sistem'
+                    : isRejected
                     ? 'Pendaftaran Akun Memerlukan Perbaikan'
                     : 'Menunggu Verifikasi Admin Sekolah'}
                 </h1>
                 <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-                  {isRejected
+                  {isAutoRejected
+                    ? 'Sistem verifikasi otomatis menolak pendaftaran ini karena murid yang dipilih sudah terdaftar dengan akun lain. Silakan pilih murid lain atau masuk menggunakan akun yang sudah terhubung.'
+                    : isRejected
                     ? 'Admin telah meninjau pendaftaran Anda dan meminta penyesuaian data sebelum akses diaktifkan.'
                     : 'Akun Anda telah tercatat dalam antrean verifikasi. Halaman ini akan terbuka otomatis secara real-time setelah Admin menyetujui peran dan kelas Anda.'}
                 </p>
@@ -465,7 +491,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
             {isRejected && userProfile.rejectionReason && (
               <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
-                <span className="font-semibold">Catatan Admin: </span>
+                <span className="font-semibold">
+                  {isAutoRejected ? 'Alasan Penolakan Sistem: ' : 'Catatan Admin: '}
+                </span>
                 {userProfile.rejectionReason}
               </div>
             )}
@@ -506,7 +534,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     isRejected ? 'text-red-700' : 'text-amber-700'
                   }`}
                 >
-                  {isRejected ? 'Ditolak / Perlu Revisi' : 'Menunggu Persetujuan'}
+                  {isAutoRejected
+                    ? 'Ditolak Otomatis oleh Sistem'
+                    : isRejected
+                    ? 'Ditolak / Perlu Revisi'
+                    : 'Menunggu Persetujuan'}
                 </span>
               </div>
             </div>
@@ -590,12 +622,12 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                         >
                           <option value="">-- Pilih Nama Murid --</option>
                           {rosterStudents.map((stu) => {
-                            const isTaken = stu.linked && stu.id !== userProfile.requestedStudentId;
+                            const isTaken = stu.linked;
                             return (
-                              <option key={stu.id} value={stu.id} disabled={isTaken}>
+                              <option key={stu.id} value={stu.id}>
                                 {stu.studentName}
                                 {stu.studentNumber ? ` (#${stu.studentNumber})` : ''}
-                                {isTaken ? ' (Sudah terhubung akun lain)' : ''}
+                                {isTaken ? ' (Sudah terdaftar akun lain)' : ''}
                               </option>
                             );
                           })}
@@ -627,6 +659,11 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                           className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                           required
                         />
+                      </div>
+                    )}
+                    {matchedTakenRosterStudent && (
+                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
+                        Perhatian: Murid <strong>{matchedTakenRosterStudent.studentName}</strong> sudah terdaftar dengan akun lain. Apabila Anda melanjutkan pendaftaran dengan murid ini, sistem akan menolak otomatis.
                       </div>
                     )}
                   </div>
@@ -955,10 +992,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                         {rosterStudents.map((stu) => {
                           const isTaken = stu.linked;
                           return (
-                            <option key={stu.id} value={stu.id} disabled={isTaken}>
+                            <option key={stu.id} value={stu.id}>
                               {stu.studentName}
                               {stu.studentNumber ? ` (#${stu.studentNumber})` : ''}
-                              {isTaken ? ' (Sudah terhubung akun)' : ''}
+                              {isTaken ? ' (Sudah terdaftar akun lain)' : ''}
                             </option>
                           );
                         })}
@@ -986,6 +1023,12 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700"
                         required
                       />
+                    </div>
+                  )}
+
+                  {matchedTakenRosterStudent && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+                      Perhatian: Murid <strong>{matchedTakenRosterStudent.studentName}</strong> sudah terdaftar dengan akun lain. Apabila Anda tetap mendaftar dengan murid ini, sistem akan menolak pendaftaran secara otomatis.
                     </div>
                   )}
                 </div>
