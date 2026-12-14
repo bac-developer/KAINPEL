@@ -162,6 +162,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [stuParentName, setStuParentName] = useState('');
   const [stuRel, setStuRel] = useState('Orang Tua/Wali');
   const [savingStudent, setSavingStudent] = useState(false);
+  const [deleteStudentTarget, setDeleteStudentTarget] = useState<Student | null>(null);
+  const [deletingStudent, setDeletingStudent] = useState(false);
 
   // Excel import modal state
   interface ParsedExcelPreviewRow extends BulkImportStudentRow {
@@ -198,6 +200,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   });
   const [rubricLoadedFromProps, setRubricLoadedFromProps] = useState(false);
   const [savingRubric, setSavingRubric] = useState(false);
+  const [deleteIndicatorTarget, setDeleteIndicatorTarget] = useState<{
+    idx: number;
+    indicator: RubricIndicator;
+  } | null>(null);
 
   // Info Blast (Announcements) state
   const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
@@ -583,6 +589,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleConfirmDeleteStudent = async () => {
+    if (!deleteStudentTarget) return;
+    setDeletingStudent(true);
+    try {
+      await adminDeleteStudent({
+        adminUid: adminProfile.uid,
+        adminName: adminProfile.fullName,
+        student: deleteStudentTarget,
+      });
+      const deletedName = deleteStudentTarget.studentName;
+      setDeleteStudentTarget(null);
+      showToast(`Data siswa ${deletedName} berhasil dihapus.`);
+    } finally {
+      setDeletingStudent(false);
+    }
+  };
+
   const handleDownloadExcelTemplate = () => {
     const sampleRows = [
       {
@@ -811,6 +834,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       schoolContext: 'Konteks pembiasaan di sekolah',
     };
     setRubricDraft((prev) => ({ ...prev, indicators: [...prev.indicators, next] }));
+  };
+
+  const handleConfirmDeleteIndicator = () => {
+    if (!deleteIndicatorTarget) return;
+    const { idx, indicator } = deleteIndicatorTarget;
+    setRubricDraft((prev) => ({
+      ...prev,
+      indicators: prev.indicators.filter((_, i) => i !== idx),
+    }));
+    setDeleteIndicatorTarget(null);
+    showToast(`Indikator #${idx + 1} (${indicator.valueName}) dihapus dari draf rubrik. Klik "Simpan Perubahan Rubrik" untuk menerapkan.`);
   };
 
   const handleSaveRubric = async (e: React.FormEvent) => {
@@ -1477,13 +1511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                adminDeleteStudent({
-                                  adminUid: adminProfile.uid,
-                                  adminName: adminProfile.fullName,
-                                  student: s,
-                                })
-                              }
+                              onClick={() => setDeleteStudentTarget(s)}
                               className="px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
                             >
                               Hapus
@@ -1854,12 +1882,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       disabled={rubricDraft.indicators.length <= 1}
-                      onClick={() => {
-                        setRubricDraft((p) => ({
-                          ...p,
-                          indicators: p.indicators.filter((_, i) => i !== idx),
-                        }));
-                      }}
+                      onClick={() =>
+                        setDeleteIndicatorTarget({
+                          idx,
+                          indicator: ind,
+                        })
+                      }
                       title="Hapus Indikator"
                       className="p-2 text-red-600 hover:bg-red-50 rounded border border-red-200 disabled:opacity-30"
                     >
@@ -3111,6 +3139,82 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 {deletingAnn ? 'Menghapus...' : 'Hapus Permanen'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL: CONFIRM DELETE STUDENT */}
+      {deleteStudentTarget && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-6 h-6 text-red-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">Hapus Data Siswa?</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Anda yakin ingin menghapus data siswa <strong>{deleteStudentTarget.studentName}</strong> (Kelas{' '}
+                  <span className="font-mono">{deleteStudentTarget.classId}</span>)?
+                  {deleteStudentTarget.parentUid ? (
+                    <> Tautan akun orang tua ({deleteStudentTarget.parentName}) dan daftar siswa kelas akan ikut diperbarui.</>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                disabled={deletingStudent}
+                onClick={() => setDeleteStudentTarget(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingStudent}
+                onClick={handleConfirmDeleteStudent}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {deletingStudent ? 'Menghapus...' : 'Hapus Permanen'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRM DELETE RUBRIC INDICATOR */}
+      {deleteIndicatorTarget && (
+        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-6 h-6 text-red-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">Hapus Indikator Rubrik?</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Indikator <strong>#{deleteIndicatorTarget.idx + 1} ({deleteIndicatorTarget.indicator.valueName})</strong> akan dihapus dari daftar indikator:
+                </p>
+                <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 mt-1">
+                  {deleteIndicatorTarget.indicator.description || '(Tanpa deskripsi)'}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setDeleteIndicatorTarget(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteIndicator}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Hapus Indikator
               </button>
             </div>
           </div>
