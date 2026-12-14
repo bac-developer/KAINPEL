@@ -300,6 +300,95 @@ export function formatIndonesianDate(dateStr: string): string {
   });
 }
 
+function toIsoDateLocal(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getIsoWeeksInYear(year: number): number {
+  return getIsoWeekNumber(`${year}-12-28`);
+}
+
+export function getCurrentIsoWeekInfo(): { year: number; week: number } {
+  const today = new Date();
+  const temp = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12, 0, 0);
+  const dayNr = (temp.getDay() + 6) % 7;
+  temp.setDate(temp.getDate() - dayNr + 3);
+  const isoYear = temp.getFullYear();
+  const week = getIsoWeekNumber(toIsoDateLocal(today));
+  return { year: isoYear, week };
+}
+
+export function getWeekDateRange(
+  year: number,
+  weekNumber: number
+): {
+  weekNumber: number;
+  startIso: string;
+  endIso: string;
+  canonicalDate: string;
+  labelRange: string;
+} {
+  const maxWeeks = getIsoWeeksInYear(year);
+  const clampedWeek = Math.min(maxWeeks, Math.max(1, Math.trunc(weekNumber || 1)));
+  const jan4 = new Date(year, 0, 4, 12, 0, 0);
+  const jan4DayNr = (jan4.getDay() + 6) % 7;
+  const week1Monday = new Date(jan4);
+  week1Monday.setDate(jan4.getDate() - jan4DayNr);
+
+  const start = new Date(week1Monday);
+  start.setDate(week1Monday.getDate() + (clampedWeek - 1) * 7);
+
+  const thursday = new Date(start);
+  thursday.setDate(start.getDate() + 3);
+
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+
+  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const shortMonth = (d: Date) =>
+    d.toLocaleDateString('id-ID', { month: 'short' });
+
+  const labelRange = sameMonth
+    ? `${start.getDate()}–${end.getDate()} ${shortMonth(end)} ${end.getFullYear()}`
+    : sameYear
+    ? `${start.getDate()} ${shortMonth(start)} – ${end.getDate()} ${shortMonth(end)} ${end.getFullYear()}`
+    : `${start.getDate()} ${shortMonth(start)} ${start.getFullYear()} – ${end.getDate()} ${shortMonth(end)} ${end.getFullYear()}`;
+
+  return {
+    weekNumber: clampedWeek,
+    startIso: toIsoDateLocal(start),
+    endIso: toIsoDateLocal(end),
+    canonicalDate: toIsoDateLocal(thursday),
+    labelRange,
+  };
+}
+
+export function findWeeklyAssessment(
+  assessments: DailyAssessment[],
+  studentId: string,
+  weekNumber: number,
+  canonicalDate?: string
+): DailyAssessment | undefined {
+  const matches = assessments.filter(
+    (a) => a.studentId === studentId && a.weekNumber === weekNumber
+  );
+  if (matches.length === 0) return undefined;
+  if (canonicalDate) {
+    const exact = matches.find((a) => a.date === canonicalDate);
+    if (exact) return exact;
+  }
+  return [...matches].sort((a, b) => {
+    const aTime = a.updatedAt?.toMillis?.() || 0;
+    const bTime = b.updatedAt?.toMillis?.() || 0;
+    if (bTime !== aTime) return bTime - aTime;
+    return b.date.localeCompare(a.date);
+  })[0];
+}
+
 export function normalizeCheckValue(val: CheckValue | undefined): ChecklistStatus {
   if (val === 'selalu_dilakukan' || val === true || val === 4) return 'selalu_dilakukan';
   if (val === 'sering' || val === 'sering_dilakukan' || val === 'dilakukan' || val === 3) return 'sering';

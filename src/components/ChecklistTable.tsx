@@ -17,6 +17,7 @@ import {
   formatIndonesianDate,
   getCheckOptionMeta,
   getIsoWeekNumber,
+  getTodayIsoDate,
   MAX_CHECKLIST_WEIGHT,
   normalizeCheckValue,
   SCHOOL_CONTACT_LINE,
@@ -37,6 +38,8 @@ interface ChecklistTableProps {
   actorName: string;
   student: Student;
   date: string;
+  periodMode?: 'daily' | 'weekly';
+  weekRangeLabel?: string;
   rubric: RubricConfig;
   assessment?: DailyAssessment;
   weekAssessments: DailyAssessment[];
@@ -49,12 +52,16 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   actorName,
   student,
   date,
+  periodMode = 'daily',
+  weekRangeLabel,
   rubric,
   assessment,
   weekAssessments,
   reflection,
 }) => {
   const weekNumber = getIsoWeekNumber(date);
+  const isWeekly = periodMode === 'weekly';
+  const periodDescriptor = isWeekly ? `Minggu ke-${weekNumber}` : date;
 
   const [parentChecks, setParentChecks] = useState<Record<string, CheckValue>>({});
   const [parentNotes, setParentNotes] = useState<Record<string, string>>({});
@@ -177,14 +184,14 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       const timeNow = formatTimeNow();
       setDailySaveMsg(
         explicitSave
-          ? `Status: Catatan harian sudah tersimpan di Cloud (pukul ${timeNow}).`
-          : `Status: Ceklis harian sudah tersimpan di Cloud (pukul ${timeNow}).`
+          ? `Status: Catatan ${isWeekly ? 'mingguan' : 'harian'} sudah tersimpan di Cloud (pukul ${timeNow}).`
+          : `Status: Ceklis ${isWeekly ? 'mingguan' : 'harian'} sudah tersimpan di Cloud (pukul ${timeNow}).`
       );
       setTimeout(() => setSavingStatus('idle'), 2500);
     } catch (err) {
-      console.error('Error saving daily assessment:', err);
+      console.error('Error saving assessment:', err);
       setSavingStatus('idle');
-      setDailySaveError(formatSaveErrorMessage(err, 'catatan harian'));
+      setDailySaveError(formatSaveErrorMessage(err, isWeekly ? 'catatan mingguan' : 'catatan harian'));
     } finally {
       if (explicitSave) {
         setSavingNotes(false);
@@ -204,7 +211,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       parentNotes,
       teacherChecks,
       teacherNotes,
-      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Orang Tua'}) memilih "${meta.label} (bobot ${meta.weight})" pada indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
+      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Orang Tua'}) memilih "${meta.label} (bobot ${meta.weight})" pada indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${periodDescriptor}).`,
       false
     );
   };
@@ -221,7 +228,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       parentNotes,
       next,
       teacherNotes,
-      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Guru'}) memilih "${meta.label} (bobot ${meta.weight})" pada indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${date}).`,
+      `${actorName} (${viewerRole === 'admin' ? 'Admin' : 'Guru'}) memilih "${meta.label} (bobot ${meta.weight})" pada indikator "${desc.slice(0, 48)}..." untuk ${student.studentName} (${periodDescriptor}).`,
       false
     );
   };
@@ -232,7 +239,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       parentNotes,
       teacherChecks,
       teacherNotes,
-      `${actorName} memperbarui catatan harian ceklis Kebopkrian untuk ${student.studentName} (${date}).`,
+      `${actorName} memperbarui catatan ${isWeekly ? 'mingguan' : 'harian'} ceklis Kebopkrian untuk ${student.studentName} (${periodDescriptor}).`,
       explicitSave
     );
   };
@@ -257,7 +264,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         specialExperience: canEditParent ? specialExperience : undefined,
         parentSuggestions: canEditParent ? parentSuggestions : undefined,
         appreciation: canEditParent ? '' : undefined,
-        parentSignatureDate: canEditParent ? formatIndonesianDate(date) : undefined,
+        parentSignatureDate: canEditParent
+          ? formatIndonesianDate(isWeekly ? getTodayIsoDate() : date)
+          : undefined,
         teacherFeedback: canEditTeacher ? teacherFeedback : undefined,
       });
       setReflectionSavedMsg(
@@ -336,7 +345,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
             <div className="grid grid-cols-3 px-4 py-2.5">
               <span className="text-slate-500 font-medium">Periode</span>
               <span className="col-span-2 text-slate-800 tabular-nums">
-                Minggu ke-{weekNumber} · {formatIndonesianDate(date)}
+                {isWeekly
+                  ? `Minggu ke-${weekNumber}${weekRangeLabel ? ` (${weekRangeLabel})` : ''}`
+                  : `Minggu ke-${weekNumber} · ${formatIndonesianDate(date)}`}
               </span>
             </div>
           </div>
@@ -360,7 +371,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              A. Ceklis Perilaku Harian Tersinkronisasi (Rumah & Sekolah)
+              A. Ceklis Perilaku {isWeekly ? `Mingguan (Minggu ke-${weekNumber})` : 'Harian'} Tersinkronisasi (Rumah & Sekolah)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {viewerRole === 'orangtua'
@@ -387,7 +398,11 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingNotes ? 'Menyimpan ke Cloud...' : 'Simpan Catatan Harian'}
+                {savingNotes
+                  ? 'Menyimpan ke Cloud...'
+                  : isWeekly
+                  ? 'Simpan Catatan Mingguan'
+                  : 'Simpan Catatan Harian'}
               </button>
             </div>
           )}
@@ -659,14 +674,16 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         </div>
       </div>
 
-      {/* Section B: Rekapitulasi Hasil (Harian & Mingguan) */}
+      {/* Section B: Rekapitulasi Hasil (Mingguan / Harian) */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
           <h3 className="text-base font-bold text-slate-900">
-            B. Rekapitulasi Hasil Berbobot (Harian & Mingguan — Minggu ke-{weekNumber})
+            {isWeekly
+              ? `B. Rekapitulasi Hasil Berbobot — Minggu ke-${weekNumber}${weekRangeLabel ? ` (${weekRangeLabel})` : ''}`
+              : `B. Rekapitulasi Hasil Berbobot (Harian & Mingguan — Minggu ke-${weekNumber})`}
           </h3>
           <span className="text-xs text-slate-500">
-            Rumus: (Total Skor Bobot ÷ Skor Maksimal) × 100% · Maks {parentSummary.maxScore} poin/hari
+            Rumus: (Total Skor Bobot ÷ Skor Maksimal) × 100% · Maks {parentSummary.maxScore} poin/{isWeekly ? 'minggu' : 'hari'}
           </span>
         </div>
 
@@ -675,14 +692,27 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
             <thead>
               <tr className="bg-slate-100 text-slate-700 text-xs font-semibold border-b border-slate-200">
                 <th className="py-2.5 px-4 text-left">Nilai Kebopkrian</th>
-                <th className="py-2.5 px-4 text-right">Orang Tua (Hari Ini)</th>
-                <th className="py-2.5 px-4 text-right">Guru (Hari Ini)</th>
-                <th className="py-2.5 px-4 text-right">
-                  Minggu ke-{weekNumber} Rumah ({weeklyParentSummary.assessedDays} hr)
-                </th>
-                <th className="py-2.5 px-4 text-right">
-                  Minggu ke-{weekNumber} Sekolah ({weeklyTeacherSummary.assessedDays} hr)
-                </th>
+                {isWeekly ? (
+                  <>
+                    <th className="py-2.5 px-4 text-right">
+                      Orang Tua (Rumah — Minggu ke-{weekNumber})
+                    </th>
+                    <th className="py-2.5 px-4 text-right">
+                      Guru (Sekolah — Minggu ke-{weekNumber})
+                    </th>
+                  </>
+                ) : (
+                  <>
+                    <th className="py-2.5 px-4 text-right">Orang Tua (Hari Ini)</th>
+                    <th className="py-2.5 px-4 text-right">Guru (Hari Ini)</th>
+                    <th className="py-2.5 px-4 text-right">
+                      Minggu ke-{weekNumber} Rumah ({weeklyParentSummary.assessedDays} hr)
+                    </th>
+                    <th className="py-2.5 px-4 text-right">
+                      Minggu ke-{weekNumber} Sekolah ({weeklyTeacherSummary.assessedDays} hr)
+                    </th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 tabular-nums">
@@ -699,38 +729,48 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                     <td className="py-2.5 px-4 text-right font-mono text-xs">
                       {tVal.score} / {tVal.maxScore} ({tVal.pct}%)
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs">
-                      {wpVal.score} / {wpVal.maxScore} ({wpVal.pct}%)
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs">
-                      {wtVal.score} / {wtVal.maxScore} ({wtVal.pct}%)
-                    </td>
+                    {!isWeekly && (
+                      <>
+                        <td className="py-2.5 px-4 text-right font-mono text-xs">
+                          {wpVal.score} / {wpVal.maxScore} ({wpVal.pct}%)
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono text-xs">
+                          {wtVal.score} / {wtVal.maxScore} ({wtVal.pct}%)
+                        </td>
+                      </>
+                    )}
                   </tr>
                 );
               })}
               <tr className="bg-slate-50 font-bold text-slate-900">
                 <td className="py-3 px-4">TOTAL SKOR</td>
-                <td className="py-3 px-4 text-right font-mono text-xs">
+                <td className={`py-3 px-4 text-right font-mono text-xs ${isWeekly ? 'text-emerald-700' : ''}`}>
                   {parentSummary.score} / {parentSummary.maxScore} ({parentSummary.percentage}%)
                 </td>
-                <td className="py-3 px-4 text-right font-mono text-xs">
+                <td className={`py-3 px-4 text-right font-mono text-xs ${isWeekly ? 'text-[#1B365D]' : ''}`}>
                   {teacherSummary.score} / {teacherSummary.maxScore} ({teacherSummary.percentage}%)
                 </td>
-                <td className="py-3 px-4 text-right font-mono text-xs text-emerald-700">
-                  {weeklyParentSummary.score} / {weeklyParentSummary.maxScore} ({weeklyParentSummary.percentage}%)
-                </td>
-                <td className="py-3 px-4 text-right font-mono text-xs text-[#1B365D]">
-                  {weeklyTeacherSummary.score} / {weeklyTeacherSummary.maxScore} ({weeklyTeacherSummary.percentage}%)
-                </td>
+                {!isWeekly && (
+                  <>
+                    <td className="py-3 px-4 text-right font-mono text-xs text-emerald-700">
+                      {weeklyParentSummary.score} / {weeklyParentSummary.maxScore} ({weeklyParentSummary.percentage}%)
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono text-xs text-[#1B365D]">
+                      {weeklyTeacherSummary.score} / {weeklyTeacherSummary.maxScore} ({weeklyTeacherSummary.percentage}%)
+                    </td>
+                  </>
+                )}
               </tr>
             </tbody>
           </table>
         </div>
 
-        {/* Daily Distribution Strip */}
+        {/* Distribution Strip */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
-            <span className="font-semibold text-slate-700">Sebaran Hari Ini (Rumah):</span>
+            <span className="font-semibold text-slate-700">
+              {isWeekly ? `Sebaran Minggu ke-${weekNumber} (Rumah):` : 'Sebaran Hari Ini (Rumah):'}
+            </span>
             <span className="font-mono text-slate-700">
               Selalu: {parentSummary.countsByStatus.selalu_dilakukan} · Sering:{' '}
               {parentSummary.countsByStatus.sering} · Kadang:{' '}
@@ -740,7 +780,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
             </span>
           </div>
           <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 tabular-nums">
-            <span className="font-semibold text-slate-700">Sebaran Hari Ini (Sekolah):</span>
+            <span className="font-semibold text-slate-700">
+              {isWeekly ? `Sebaran Minggu ke-${weekNumber} (Sekolah):` : 'Sebaran Hari Ini (Sekolah):'}
+            </span>
             <span className="font-mono text-slate-700">
               Selalu: {teacherSummary.countsByStatus.selalu_dilakukan} · Sering:{' '}
               {teacherSummary.countsByStatus.sering} · Kadang:{' '}
@@ -752,38 +794,50 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-          <div className="p-4 border border-slate-200 rounded-lg">
-            <p className="text-xs text-slate-500">Kategori Perkembangan (Lingkungan Rumah · Mingguan)</p>
-            <div className="mt-1 flex items-center gap-2">
-              {weeklyParentSummary.percentage >= 71 ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-              )}
-              <span className="text-sm font-bold text-slate-900">
-                {weeklyParentSummary.category.label}
-              </span>
-              <span className="font-mono text-xs text-slate-600 tabular-nums">
-                ({weeklyParentSummary.percentage}%)
-              </span>
-            </div>
-          </div>
-          <div className="p-4 border border-slate-200 rounded-lg">
-            <p className="text-xs text-slate-500">Kategori Perkembangan (Lingkungan Sekolah · Mingguan)</p>
-            <div className="mt-1 flex items-center gap-2">
-              {weeklyTeacherSummary.percentage >= 71 ? (
-                <CheckCircle2 className="w-4 h-4 text-[#1B365D] shrink-0" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-              )}
-              <span className="text-sm font-bold text-slate-900">
-                {weeklyTeacherSummary.category.label}
-              </span>
-              <span className="font-mono text-xs text-slate-600 tabular-nums">
-                ({weeklyTeacherSummary.percentage}%)
-              </span>
-            </div>
-          </div>
+          {(() => {
+            const pCatSummary = isWeekly ? parentSummary : weeklyParentSummary;
+            const tCatSummary = isWeekly ? teacherSummary : weeklyTeacherSummary;
+            return (
+              <>
+                <div className="p-4 border border-slate-200 rounded-lg">
+                  <p className="text-xs text-slate-500">
+                    Kategori Perkembangan (Lingkungan Rumah · Minggu ke-{weekNumber})
+                  </p>
+                  <div className="mt-1 flex items-center gap-2">
+                    {pCatSummary.percentage >= 71 ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    )}
+                    <span className="text-sm font-bold text-slate-900">
+                      {pCatSummary.category.label}
+                    </span>
+                    <span className="font-mono text-xs text-slate-600 tabular-nums">
+                      ({pCatSummary.percentage}%)
+                    </span>
+                  </div>
+                </div>
+                <div className="p-4 border border-slate-200 rounded-lg">
+                  <p className="text-xs text-slate-500">
+                    Kategori Perkembangan (Lingkungan Sekolah · Minggu ke-{weekNumber})
+                  </p>
+                  <div className="mt-1 flex items-center gap-2">
+                    {tCatSummary.percentage >= 71 ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#1B365D] shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    )}
+                    <span className="text-sm font-bold text-slate-900">
+                      {tCatSummary.category.label}
+                    </span>
+                    <span className="font-mono text-xs text-slate-600 tabular-nums">
+                      ({tCatSummary.percentage}%)
+                    </span>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -934,7 +988,11 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
             <div className="p-4 border border-slate-200 rounded-lg bg-slate-50 text-xs text-slate-700 flex items-center justify-between gap-4">
               <div>
-                <p className="font-semibold">Yogyakarta, {reflection?.parentSignatureDate || formatIndonesianDate(date)}</p>
+                <p className="font-semibold">
+                  Yogyakarta,{' '}
+                  {reflection?.parentSignatureDate ||
+                    (isWeekly ? `Minggu ke-${weekNumber}` : formatIndonesianDate(date))}
+                </p>
                 <p className="text-slate-500 mt-0.5">Orang Tua/Wali: {student.parentName}</p>
               </div>
               <span className="font-mono text-slate-500">SD BOPKRI Gondolayu</span>

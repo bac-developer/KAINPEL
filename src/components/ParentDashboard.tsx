@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Users } from 'lucide-react';
+import { CheckCircle2, Users } from 'lucide-react';
 import {
   computeChecklistSummary,
-  getIsoWeekNumber,
-  getTodayIsoDate,
+  findWeeklyAssessment,
+  getCurrentIsoWeekInfo,
+  getWeekDateRange,
 } from '../constants/rubricDefaults';
 import {
   DailyAssessment,
@@ -13,6 +14,7 @@ import {
   WeeklyReflection,
 } from '../types';
 import { ChecklistTable } from './ChecklistTable';
+import { WeeklyPeriodSelector } from './WeeklyPeriodSelector';
 
 interface ParentDashboardProps {
   profile: UserProfile;
@@ -29,35 +31,72 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
   reflections,
   rubric,
 }) => {
+  const initialWeekInfo = useMemo(() => getCurrentIsoWeekInfo(), []);
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayIsoDate());
+  const [selectedYear] = useState<number>(initialWeekInfo.year);
+  const [selectedWeek, setSelectedWeek] = useState<number>(initialWeekInfo.week);
 
   const activeStudent = useMemo(() => {
     return students.find((s) => s.id === selectedStudentId) || students[0] || null;
   }, [students, selectedStudentId]);
 
-  const currentWeek = getIsoWeekNumber(selectedDate);
+  const weekRange = useMemo(
+    () => getWeekDateRange(selectedYear, selectedWeek),
+    [selectedYear, selectedWeek]
+  );
 
   const activeAssessment = useMemo(() => {
     if (!activeStudent) return undefined;
-    return assessments.find(
-      (a) => a.studentId === activeStudent.id && a.date === selectedDate
+    return findWeeklyAssessment(
+      assessments,
+      activeStudent.id,
+      selectedWeek,
+      weekRange.canonicalDate
     );
-  }, [assessments, activeStudent, selectedDate]);
+  }, [assessments, activeStudent, selectedWeek, weekRange.canonicalDate]);
+
+  const targetDate = activeAssessment?.date || weekRange.canonicalDate;
 
   const weekAssessments = useMemo(() => {
     if (!activeStudent) return [];
     return assessments
-      .filter((a) => a.studentId === activeStudent.id && a.weekNumber === currentWeek)
+      .filter((a) => a.studentId === activeStudent.id && a.weekNumber === selectedWeek)
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [assessments, activeStudent, currentWeek]);
+  }, [assessments, activeStudent, selectedWeek]);
+
+  // All recorded weeks for this student so parents can jump across weeks quickly
+  const recordedWeeksHistory = useMemo(() => {
+    if (!activeStudent) return [];
+    const byWeek = new Map<number, DailyAssessment>();
+    for (const a of assessments) {
+      if (a.studentId !== activeStudent.id) continue;
+      const existing = byWeek.get(a.weekNumber);
+      if (!existing) {
+        byWeek.set(a.weekNumber, a);
+      } else {
+        const existingTime = existing.updatedAt?.toMillis?.() || 0;
+        const currTime = a.updatedAt?.toMillis?.() || 0;
+        if (currTime > existingTime) {
+          byWeek.set(a.weekNumber, a);
+        }
+      }
+    }
+    return Array.from(byWeek.entries())
+      .sort((a, b) => b[0] - a[0])
+      .slice(0, 8)
+      .map(([weekNum, item]) => ({
+        weekNum,
+        item,
+        range: getWeekDateRange(selectedYear, weekNum),
+      }));
+  }, [assessments, activeStudent, selectedYear]);
 
   const activeReflection = useMemo(() => {
     if (!activeStudent) return undefined;
     return reflections.find(
-      (r) => r.studentId === activeStudent.id && r.weekNumber === currentWeek
+      (r) => r.studentId === activeStudent.id && r.weekNumber === selectedWeek
     );
-  }, [reflections, activeStudent, currentWeek]);
+  }, [reflections, activeStudent, selectedWeek]);
 
   if (!activeStudent) {
     return (
@@ -79,7 +118,7 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>Portal Orang Tua / Wali</span>
             <span aria-hidden="true">·</span>
-            <span>Akses Terbatas Perkembangan Putra/Putri Sendiri</span>
+            <span>Pemantauan Mingguan Putra/Putri</span>
           </div>
           <h1 className="text-xl font-bold text-slate-900">
             {activeStudent.studentName} — Kelas {activeStudent.classId}
@@ -101,44 +140,48 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
             </select>
           )}
 
-          <div className="flex items-center gap-2 border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
-            <Calendar className="w-4 h-4 text-slate-500" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="text-sm font-mono text-slate-800 focus:outline-none tabular-nums"
-            />
-          </div>
+          <WeeklyPeriodSelector
+            year={selectedYear}
+            selectedWeek={selectedWeek}
+            onChangeWeek={setSelectedWeek}
+          />
         </div>
       </div>
 
-      {/* Weekly Activity Strip */}
+      {/* Weekly History Strip */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-bold text-slate-900">
-            Riwayat Penilaian Harian · Minggu ke-{currentWeek}
+            Riwayat Pemantauan Mingguan · Minggu ke-{selectedWeek} ({weekRange.labelRange})
           </h2>
           <span className="text-xs text-slate-500 tabular-nums">
-            {weekAssessments.length} hari tercatat pada minggu ini
+            {recordedWeeksHistory.length} minggu tercatat
           </span>
         </div>
 
-        {weekAssessments.length === 0 ? (
+        {recordedWeeksHistory.length === 0 ? (
           <p className="text-xs text-slate-500">
-            Belum ada ceklis harian yang tersimpan pada Minggu ke-{currentWeek}. Silakan centang tabel di bawah untuk mulai mencatat hari ini ({selectedDate}).
+            Belum ada ceklis mingguan yang tersimpan. Silakan pilih status pada tabel di bawah untuk mulai mencatat Minggu ke-{selectedWeek}.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {weekAssessments.map((item) => {
-              const pSum = computeChecklistSummary(rubric.indicators, item.parentChecks || {}, rubric.categories);
-              const tSum = computeChecklistSummary(rubric.indicators, item.teacherChecks || {}, rubric.categories);
-              const isSelected = item.date === selectedDate;
+            {recordedWeeksHistory.map(({ weekNum, item, range }) => {
+              const pSum = computeChecklistSummary(
+                rubric.indicators,
+                item.parentChecks || {},
+                rubric.categories
+              );
+              const tSum = computeChecklistSummary(
+                rubric.indicators,
+                item.teacherChecks || {},
+                rubric.categories
+              );
+              const isSelected = weekNum === selectedWeek;
               return (
                 <button
-                  key={item.date}
+                  key={weekNum}
                   type="button"
-                  onClick={() => setSelectedDate(item.date)}
+                  onClick={() => setSelectedWeek(weekNum)}
                   className={`text-left p-3 rounded-lg border transition-colors ${
                     isSelected
                       ? 'border-[#1B365D] bg-slate-50'
@@ -146,16 +189,19 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-slate-900 tabular-nums">
-                      {item.date}
+                    <span className="text-xs font-bold text-slate-900 tabular-nums">
+                      Minggu ke-{weekNum}
                     </span>
                     {isSelected && (
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#1B365D] shrink-0" />
                     )}
                   </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    {range.labelRange}
+                  </p>
                   <div className="mt-2 flex items-center justify-between text-xs text-slate-600 tabular-nums">
-                    <span>Rumah: {pSum.score}/{pSum.maxScore} ({pSum.percentage}%)</span>
-                    <span>Sekolah: {tSum.score}/{tSum.maxScore} ({tSum.percentage}%)</span>
+                    <span>Rumah: {pSum.percentage}%</span>
+                    <span>Sekolah: {tSum.percentage}%</span>
                   </div>
                 </button>
               );
@@ -164,13 +210,15 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
         )}
       </div>
 
-      {/* Real-Time Checklist */}
+      {/* Real-Time Weekly Checklist */}
       <ChecklistTable
         viewerRole="orangtua"
         actorUid={profile.uid}
         actorName={profile.fullName}
         student={activeStudent}
-        date={selectedDate}
+        date={targetDate}
+        periodMode="weekly"
+        weekRangeLabel={weekRange.labelRange}
         rubric={rubric}
         assessment={activeAssessment}
         weekAssessments={weekAssessments}

@@ -53,25 +53,25 @@ const PARENT_STEPS: GuideStep[] = [
   },
   {
     step: '02',
-    title: 'Memilih Tanggal Pengamatan & Putra/Putri',
+    title: 'Memilih Minggu Pemantauan & Putra/Putri',
     summary:
-      'Setiap pengisian ceklis tersimpan berdasarkan tanggal kalender dan otomatis terhubung dengan minggu berjalan.',
+      'Setiap pengisian ceklis dan refleksi tersimpan per periode minggu (Minggu ke-1, Minggu ke-2, dan seterusnya).',
     details: [
-      'Di bagian atas Dasbor Orang Tua, pastikan tanggal pengamatan sudah sesuai (bawaan aplikasi otomatis memilih tanggal hari ini).',
-      'Jika Anda memiliki lebih dari satu putra/putri di sekolah, gunakan dropdown pemilih nama siswa di sebelah pemilih tanggal.',
-      'Panel "Riwayat Penilaian Harian · Minggu ke-X" menampilkan rekap hari yang sudah terisi dalam satu minggu beserta perbandingan persentase Rumah dan Sekolah.',
+      'Di bagian atas Dasbor Orang Tua, pastikan periode minggu yang dipilih (misalnya "Minggu ke-1", "Minggu ke-2", dan seterusnya) sudah sesuai dengan minggu pemantauan.',
+      'Jika Anda memiliki lebih dari satu putra/putri di sekolah, gunakan dropdown pemilih nama siswa di sebelah pemilih minggu.',
+      'Panel "Riwayat Pemantauan Mingguan" menampilkan daftar minggu yang sudah pernah diisi beserta perbandingan persentase Rumah dan Sekolah.',
     ],
   },
   {
     step: '03',
-    title: 'Mengisi Ceklis 15 Indikator Perilaku (Kolom Rumah)',
+    title: 'Mengisi Ceklis Mingguan 15 Indikator Perilaku (Kolom Rumah)',
     summary:
-      'Amati perilaku anak di rumah dan pilih bobot nilai 0–4 melalui menu dropdown pada masing-masing indikator.',
+      'Amati pembiasaan anak di rumah selama minggu berjalan dan pilih bobot nilai 0–4 melalui menu dropdown pada masing-masing indikator.',
     details: [
       'Tabel penilaian memuat 15 indikator pada 3 nilai Kebopkrian: Kasih (no. 1–5), Integritas (no. 6–10), dan Pelayanan yang Tulus (no. 11–15).',
-      'Pada kolom "Rumah (Orang Tua)", klik menu dropdown di tiap baris lalu pilih skor 0 sampai 4 sesuai intensitas perilaku anak hari itu.',
+      'Pada kolom "Orang Tua (Lingkungan Rumah)", klik menu dropdown di tiap baris lalu pilih skor 0 sampai 4 sesuai intensitas perilaku anak pada minggu tersebut.',
       'Data tersimpan otomatis secara real-time ke sistem sekolah dan dapat ditambahkan catatan singkat di tiap indikator jika diperlukan.',
-      'Anda juga dapat melihat skor kolom "Sekolah (Guru)" secara langsung untuk menyelaraskan pendampingan karakter di rumah dan di sekolah.',
+      'Anda juga dapat melihat skor kolom "Guru (Lingkungan Sekolah)" secara langsung untuk menyelaraskan pendampingan karakter di rumah dan di sekolah.',
     ],
   },
   {
@@ -111,24 +111,24 @@ const TEACHER_STEPS: GuideStep[] = [
   },
   {
     step: '02',
-    title: 'Memilih Kelas, Tanggal & Memantau Statistik Harian',
+    title: 'Memilih Kelas, Minggu Pemantauan & Memantau Statistik Mingguan',
     summary:
-      'Dasbor Guru menampilkan ringkasan progres pengisian orang tua dan guru secara real-time khusus untuk kelas Anda.',
+      'Dasbor Guru menampilkan ringkasan progres pengisian orang tua dan guru secara real-time per minggu khusus untuk kelas Anda.',
     details: [
       'Jika Anda mengampu lebih dari satu kelas, klik tombol segmen "Kelas ..." di toolbar atas untuk berpindah antar kelas.',
-      'Pilih tanggal pengamatan melalui kalender di toolbar atas.',
-      'Pantau 4 kartu ringkasan: Total Siswa Kelas, Orang Tua Mengisi, Guru Menilai, dan Rata-Rata Ceklis Sekolah.',
+      'Pilih periode minggu pemantauan (Minggu ke-1, Minggu ke-2, dan seterusnya) melalui pemilih minggu di toolbar atas.',
+      'Pantau 4 kartu ringkasan mingguan: Total Siswa Kelas, Orang Tua Mengisi, Guru Menilai, dan Rata-Rata Ceklis Sekolah.',
     ],
   },
   {
     step: '03',
-    title: 'Memilih Siswa & Mengisi Observasi Sekolah (Bobot 0–4)',
+    title: 'Memilih Siswa & Mengisi Observasi Mingguan Sekolah (Bobot 0–4)',
     summary:
-      'Nilai perilaku siswa selama pembelajaran CI maupun reguler di sekolah melalui dropdown skor 0–4.',
+      'Nilai perilaku siswa selama pembelajaran CI maupun reguler di sekolah pada minggu terpilih melalui dropdown skor 0–4.',
     details: [
-      'Pada tabel "Daftar Siswa & Orang Tua", gunakan kotak pencarian atau klik salah satu baris siswa untuk membuka lembar ceklisnya.',
-      'Pada kolom "Sekolah (Guru)", pilih bobot 0–4 melalui dropdown untuk ke-15 indikator (Kasih, Integritas, Pelayanan yang Tulus).',
-      'Di sampingnya, Anda dapat membandingkan langsung isian Orang Tua dari rumah secara real-time.',
+      'Pada tabel "Daftar Siswa & Orang Tua", gunakan kotak pencarian atau klik salah satu baris siswa untuk membuka lembar ceklis mingguan.',
+      'Pada kolom "Guru (Lingkungan Sekolah)", pilih bobot 0–4 melalui dropdown untuk ke-15 indikator (Kasih, Integritas, Pelayanan yang Tulus).',
+      'Di sampingnya, Anda dapat membandingkan langsung isian Orang Tua dari rumah secara real-time untuk minggu yang sama.',
     ],
   },
   {
@@ -213,10 +213,10 @@ const ROLE_META: Record<
 > = {
   orangtua: {
     label: 'Orang Tua / Wali',
-    subtitle: 'Panduan Pengisian Ceklis Harian di Rumah & Refleksi Mingguan',
+    subtitle: 'Panduan Pengisian Ceklis Mingguan di Rumah & Refleksi Mingguan',
     accessBadge: 'Aktivasi Mandiri Otomatis · Terbatas untuk Putra/Putri Sendiri',
     summary:
-      'Orang Tua/Wali berperan mengamati dan mencatat pembiasaan nilai Kasih, Integritas, dan Pelayanan yang Tulus selama anak berada di rumah, sekaligus berkolaborasi dengan Guru Kelas melalui refleksi mingguan.',
+      'Orang Tua/Wali berperan mengamati dan mencatat pembiasaan nilai Kasih, Integritas, dan Pelayanan yang Tulus selama anak berada di rumah secara mingguan (Minggu ke-1, ke-2, dst.), sekaligus berkolaborasi dengan Guru Kelas melalui refleksi mingguan.',
     steps: PARENT_STEPS,
     faqs: [
       {
@@ -229,7 +229,7 @@ const ROLE_META: Record<
       },
       {
         q: 'Apa perbedaan pilihan dropdown skor 0 sampai 4?',
-        a: 'Skor 4 (Selalu dilakukan), 3 (Sering dilakukan), 2 (Kadang-kadang), 1 (Belum dilakukan), dan 0 (Tidak teramati) bila perilaku tersebut memang belum sempat teramati pada hari itu.',
+        a: 'Skor 4 (Selalu dilakukan), 3 (Sering dilakukan), 2 (Kadang-kadang), 1 (Belum dilakukan), dan 0 (Tidak teramati) bila perilaku tersebut memang belum sempat teramati pada minggu tersebut.',
       },
       {
         q: 'Mengapa muncul pesan "Pop-up diblokir" saat login Google?',
@@ -239,7 +239,7 @@ const ROLE_META: Record<
   },
   guru: {
     label: 'Guru Kelas',
-    subtitle: 'Panduan Observasi Sekolah, Umpan Balik Mingguan & Laporan Bulanan PDF',
+    subtitle: 'Panduan Observasi Mingguan Sekolah, Umpan Balik & Laporan Bulanan PDF',
     accessBadge: 'Memerlukan Verifikasi Admin · Akses Khusus Kelas yang Diampu',
     summary:
       'Guru Kelas mengamati perilaku siswa di lingkungan sekolah (kegiatan CI dan reguler), meninjau catatan orang tua secara real-time, memberikan umpan balik mingguan, dan menerbitkan laporan bulanan kelas.',

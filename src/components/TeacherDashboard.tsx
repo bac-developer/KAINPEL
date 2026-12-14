@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, FileText, Search, Users } from 'lucide-react';
+import { CheckCircle2, FileText, Search, Users } from 'lucide-react';
 import {
   computeChecklistSummary,
-  getIsoWeekNumber,
-  getTodayIsoDate,
+  findWeeklyAssessment,
+  getCurrentIsoWeekInfo,
+  getWeekDateRange,
 } from '../constants/rubricDefaults';
 import {
   DailyAssessment,
@@ -14,6 +15,7 @@ import {
 } from '../types';
 import { ChecklistTable } from './ChecklistTable';
 import { MonthlyClassReport } from './MonthlyClassReport';
+import { WeeklyPeriodSelector } from './WeeklyPeriodSelector';
 
 interface TeacherDashboardProps {
   profile: UserProfile;
@@ -35,13 +37,20 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     return Array.from(new Set(students.map((s) => s.classId))).sort();
   }, [profile.assignedClasses, students]);
 
+  const initialWeekInfo = useMemo(() => getCurrentIsoWeekInfo(), []);
   const [selectedClass, setSelectedClass] = useState<string>(assignedClasses[0] || '');
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayIsoDate());
+  const [selectedYear] = useState<number>(initialWeekInfo.year);
+  const [selectedWeek, setSelectedWeek] = useState<number>(initialWeekInfo.week);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [showMonthlyModal, setShowMonthlyModal] = useState(false);
 
   const activeClassId = selectedClass || assignedClasses[0] || '';
+
+  const weekRange = useMemo(
+    () => getWeekDateRange(selectedYear, selectedWeek),
+    [selectedYear, selectedWeek]
+  );
 
   const classStudents = useMemo(() => {
     return students
@@ -65,30 +74,33 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     );
   }, [classStudents, selectedStudentId]);
 
-  const currentWeek = getIsoWeekNumber(selectedDate);
-
   const activeAssessment = useMemo(() => {
     if (!activeStudent) return undefined;
-    return assessments.find(
-      (a) => a.studentId === activeStudent.id && a.date === selectedDate
+    return findWeeklyAssessment(
+      assessments,
+      activeStudent.id,
+      selectedWeek,
+      weekRange.canonicalDate
     );
-  }, [assessments, activeStudent, selectedDate]);
+  }, [assessments, activeStudent, selectedWeek, weekRange.canonicalDate]);
+
+  const targetDate = activeAssessment?.date || weekRange.canonicalDate;
 
   const activeWeekAssessments = useMemo(() => {
     if (!activeStudent) return [];
     return assessments.filter(
-      (a) => a.studentId === activeStudent.id && a.weekNumber === currentWeek
+      (a) => a.studentId === activeStudent.id && a.weekNumber === selectedWeek
     );
-  }, [assessments, activeStudent, currentWeek]);
+  }, [assessments, activeStudent, selectedWeek]);
 
   const activeReflection = useMemo(() => {
     if (!activeStudent) return undefined;
     return reflections.find(
-      (r) => r.studentId === activeStudent.id && r.weekNumber === currentWeek
+      (r) => r.studentId === activeStudent.id && r.weekNumber === selectedWeek
     );
-  }, [reflections, activeStudent, currentWeek]);
+  }, [reflections, activeStudent, selectedWeek]);
 
-  // Class daily statistics
+  // Class weekly statistics
   const classStats = useMemo(() => {
     const total = classStudents.length;
     let parentDoneCount = 0;
@@ -96,11 +108,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     let totalPctSum = 0;
 
     for (const s of classStudents) {
-      const a = assessments.find((item) => item.studentId === s.id && item.date === selectedDate);
-      const pSum = computeChecklistSummary(
-        rubric.indicators,
-        a?.parentChecks || {},
-        rubric.categories
+      const a = findWeeklyAssessment(
+        assessments,
+        s.id,
+        selectedWeek,
+        weekRange.canonicalDate
       );
       const tSum = computeChecklistSummary(
         rubric.indicators,
@@ -118,7 +130,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       teacherDoneCount,
       avgTeacherPct: total > 0 ? Math.round(totalPctSum / total) : 0,
     };
-  }, [classStudents, assessments, selectedDate, rubric]);
+  }, [classStudents, assessments, selectedWeek, weekRange.canonicalDate, rubric]);
 
   if (assignedClasses.length === 0) {
     return (
@@ -134,7 +146,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Toolbar: Class Selection, Date & Monthly Report PDF Button */}
+      {/* Top Toolbar: Class Selection, Week Selector & Monthly Report PDF Button */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -142,7 +154,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             <span aria-hidden="true">·</span>
             <span>{profile.fullName}</span>
             <span aria-hidden="true">·</span>
-            <span>Data Terisolasi Berdasarkan Kelas Terhubung</span>
+            <span>Pemantauan Mingguan Per Kelas</span>
           </div>
           <h1 className="text-xl font-bold text-slate-900">
             Pemantauan Siswa Kelas {activeClassId}
@@ -174,15 +186,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-2 border border-slate-300 rounded-lg px-3 py-1.5 bg-white">
-            <Calendar className="w-4 h-4 text-slate-500" />
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="text-sm font-mono text-slate-800 focus:outline-none tabular-nums"
-            />
-          </div>
+          <WeeklyPeriodSelector
+            year={selectedYear}
+            selectedWeek={selectedWeek}
+            onChangeWeek={setSelectedWeek}
+          />
 
           <button
             type="button"
@@ -204,19 +212,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">Orang Tua Mengisi ({selectedDate})</p>
+          <p className="text-xs text-slate-500">Orang Tua Mengisi (Minggu ke-{selectedWeek})</p>
           <p className="text-2xl font-bold font-mono text-emerald-700 mt-1 tabular-nums">
             {classStats.parentDoneCount} / {classStats.total}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">Guru Menilai ({selectedDate})</p>
+          <p className="text-xs text-slate-500">Guru Menilai (Minggu ke-{selectedWeek})</p>
           <p className="text-2xl font-bold font-mono text-[#1B365D] mt-1 tabular-nums">
             {classStats.teacherDoneCount} / {classStats.total}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <p className="text-xs text-slate-500">Rata-Rata Ceklis Sekolah</p>
+          <p className="text-xs text-slate-500">Rata-Rata Ceklis Sekolah (Minggu ke-{selectedWeek})</p>
           <p className="text-2xl font-bold font-mono text-slate-900 mt-1 tabular-nums">
             {classStats.avgTeacherPct}%
           </p>
@@ -231,7 +239,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               Daftar Siswa & Orang Tua — Kelas {activeClassId}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pilih siswa untuk mengisi ceklis harian guru dan melihat sinkronisasi laporan orang tua secara real-time.
+              Pilih siswa untuk mengisi ceklis mingguan guru (Minggu ke-{selectedWeek}) dan melihat sinkronisasi laporan orang tua secara real-time.
             </p>
           </div>
           <div className="relative w-full sm:w-64">
@@ -257,15 +265,18 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                   <th className="py-2.5 px-4">Nama Siswa</th>
                   <th className="py-2.5 px-4">Nama Orang Tua / Wali</th>
-                  <th className="py-2.5 px-4 text-right">Ceklis Rumah ({selectedDate})</th>
-                  <th className="py-2.5 px-4 text-right">Ceklis Sekolah ({selectedDate})</th>
+                  <th className="py-2.5 px-4 text-right">Ceklis Rumah (Minggu ke-{selectedWeek})</th>
+                  <th className="py-2.5 px-4 text-right">Ceklis Sekolah (Minggu ke-{selectedWeek})</th>
                   <th className="py-2.5 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {classStudents.map((stu) => {
-                  const a = assessments.find(
-                    (item) => item.studentId === stu.id && item.date === selectedDate
+                  const a = findWeeklyAssessment(
+                    assessments,
+                    stu.id,
+                    selectedWeek,
+                    weekRange.canonicalDate
                   );
                   const pSum = computeChecklistSummary(
                     rubric.indicators,
@@ -334,14 +345,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         )}
       </div>
 
-      {/* Active Student Checklist */}
+      {/* Active Student Weekly Checklist */}
       {activeStudent && (
         <ChecklistTable
           viewerRole="guru"
           actorUid={profile.uid}
           actorName={profile.fullName}
           student={activeStudent}
-          date={selectedDate}
+          date={targetDate}
+          periodMode="weekly"
+          weekRangeLabel={weekRange.labelRange}
           rubric={rubric}
           assessment={activeAssessment}
           weekAssessments={activeWeekAssessments}
