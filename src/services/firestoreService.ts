@@ -18,7 +18,6 @@ import {
 import { updateProfile } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CATEGORIES,
   DEFAULT_CLASSES,
@@ -26,6 +25,7 @@ import {
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
   getIsoWeekNumber,
+  isBootstrappedAdminEmail,
   isLegacyInstructions,
   isLegacyNineIndicatorRubric,
   isLegacyThreeReflectionPrompts,
@@ -197,14 +197,15 @@ export async function ensureAdminBootstrap(user: {
   email: string | null;
   displayName: string | null;
 }) {
-  if (!user.email || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) return;
+  if (!isBootstrappedAdminEmail(user.email)) return;
+  const normalizedEmail = (user.email || '').trim().toLowerCase();
   try {
     const adminRef = doc(db, 'admins', user.uid);
     const adminSnap = await getDoc(adminRef);
     if (!adminSnap.exists()) {
       await setDoc(adminRef, {
         uid: user.uid,
-        email: clampStr(user.email, VALIDATION_LIMITS.EMAIL_MAX),
+        email: clampStr(normalizedEmail, VALIDATION_LIMITS.EMAIL_MAX),
         displayName: clampStr(user.displayName || 'Administrator Sekolah', VALIDATION_LIMITS.NAME_MAX),
         createdAt: serverTimestamp(),
       });
@@ -215,7 +216,7 @@ export async function ensureAdminBootstrap(user: {
     if (!userSnap.exists()) {
       await setDoc(userRef, {
         uid: user.uid,
-        email: clampStr(user.email, VALIDATION_LIMITS.EMAIL_MAX),
+        email: clampStr(normalizedEmail, VALIDATION_LIMITS.EMAIL_MAX),
         fullName: clampStr(user.displayName || 'Admin SD BOPKRI Gondolayu', VALIDATION_LIMITS.NAME_MAX),
         role: 'admin',
         requestedRole: 'admin',
@@ -230,6 +231,19 @@ export async function ensureAdminBootstrap(user: {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } else {
+      const existingData = userSnap.data() as Partial<UserProfile>;
+      if (existingData.role !== 'admin' || existingData.status !== 'verified') {
+        await updateDoc(userRef, {
+          role: 'admin',
+          requestedRole: 'admin',
+          status: 'verified',
+          assignedClasses: [],
+          rejectionReason: '',
+          verifiedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
     }
 
     await seedInitialSchoolData(user.uid);
@@ -1230,15 +1244,14 @@ export async function superAdminDeleteUser(params: {
   reason?: string;
   allUsers: UserProfile[];
 }) {
-  const normalizedActorEmail = (params.adminEmail || '').trim().toLowerCase();
-  if (normalizedActorEmail !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+  if (!isBootstrappedAdminEmail(params.adminEmail)) {
     throw new Error('Hanya Superadmin yang memiliki hak akses untuk menghapus pengguna.');
   }
 
   const normalizedTargetEmail = (params.targetUser.email || '').trim().toLowerCase();
   if (
     params.targetUser.uid === params.adminUid ||
-    normalizedTargetEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+    isBootstrappedAdminEmail(normalizedTargetEmail)
   ) {
     throw new Error('Akun Superadmin utama tidak dapat dihapus.');
   }

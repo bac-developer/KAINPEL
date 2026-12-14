@@ -22,7 +22,7 @@
 5. **Cross-Class Teacher Read**: Teacher of Class 1.1 lists `/daily_assessments` where `teacherUids` does not contain Teacher 1.1's UID.
 6. **Parent Forging Teacher Checklist**: Parent updates `/daily_assessments/{id}` changing `teacherChecks` or `teacherNotes`.
 7. **Teacher Forging Parent Checklist**: Class teacher updates `/daily_assessments/{id}` changing `parentChecks` or `parentNotes`.
-8. **Unverified Email Spoofing**: User with `email: "bogotaacademiccenter@gmail.com"` and `email_verified: false` attempts Admin read/write.
+8. **Unverified Email Spoofing**: User with `email: "bogotaacademiccenter@gmail.com"` or `"ppdb.sdbogota@gmail.com"` and `email_verified: false` attempts Admin read/write.
 9. **ID Poisoning**: User attempts to write `/daily_assessments/{1500_char_id}` or ID containing spaces/`$`/`.` characters.
 10. **Non-Admin Rubric Tampering**: Teacher or Parent attempts to update `/rubric_config/default` to alter indicators.
 11. **Non-Admin Assessment Deletion**: Parent or Teacher attempts to delete `/daily_assessments/{id}` to erase low scores.

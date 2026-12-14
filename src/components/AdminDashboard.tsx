@@ -29,7 +29,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   computeChecklistSummary,
   DEFAULT_CATEGORIES,
   DEFAULT_CLASSES,
@@ -37,6 +36,7 @@ import {
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
   getTodayIsoDate,
+  isBootstrappedAdminEmail,
 } from '../constants/rubricDefaults';
 import {
   adminBulkImportStudents,
@@ -145,8 +145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [creatingUser, setCreatingUser] = useState(false);
 
   // Superadmin delete user modal state
-  const isSuperAdmin =
-    adminProfile.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  const isSuperAdmin = isBootstrappedAdminEmail(adminProfile.email);
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserProfile | null>(null);
   const [deleteUserReason, setDeleteUserReason] = useState('');
   const [deleteUserError, setDeleteUserError] = useState('');
@@ -1306,7 +1305,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ? 'Guru Kelas'
                             : u.role === 'kepala_sekolah'
                             ? 'Kepala Sekolah'
-                            : u.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+                            : isBootstrappedAdminEmail(u.email)
                             ? 'Superadmin'
                             : 'Admin'}
                         </td>
@@ -1344,8 +1343,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </button>
                             {isSuperAdmin &&
                               u.uid !== adminProfile.uid &&
-                              u.email.trim().toLowerCase() !==
-                                BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() && (
+                              !isBootstrappedAdminEmail(u.email) && (
                                 <button
                                   type="button"
                                   onClick={() => {

@@ -7,6 +7,16 @@ import {
 } from '../types';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'bogotaacademiccenter@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS: readonly string[] = [
+  'bogotaacademiccenter@gmail.com',
+  'ppdb.sdbogota@gmail.com',
+];
+
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
+  const normalized = (email || '').trim().toLowerCase();
+  return Boolean(normalized && BOOTSTRAPPED_ADMIN_EMAILS.includes(normalized));
+}
+
 export const BOOTSTRAPPED_PRINCIPAL_EMAIL = 'fransiscus.xaverius1420@admin.sd.belajar.id';
 
 export const SCHOOL_ADDRESS = 'Jl. Jend Sudirman No. 24, Gowongan, Jetis, Yogyakarta';

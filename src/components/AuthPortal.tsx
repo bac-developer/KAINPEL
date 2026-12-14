@@ -20,9 +20,9 @@ import {
 import { EditProfileModal } from './EditProfileModal';
 import { ManualBook } from './ManualBook';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CLASSES,
+  isBootstrappedAdminEmail,
   SCHOOL_CONTACT_LINE,
 } from '../constants/rubricDefaults';
 import { registerUserProfile, subscribeClassRoster } from '../services/firestoreService';
@@ -214,7 +214,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
 
       const lowerEmail = (activeUser.email || '').trim().toLowerCase();
       if (
-        lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() ||
+        isBootstrappedAdminEmail(lowerEmail) ||
         lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase()
       ) {
         return;

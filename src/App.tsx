@@ -9,12 +9,12 @@ import {
 import { BookOpen, LayoutDashboard, LogOut, Megaphone, UserCog } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CATEGORIES,
   DEFAULT_INDICATORS,
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
+  isBootstrappedAdminEmail,
   SCHOOL_CONTACT_LINE,
 } from './constants/rubricDefaults';
 import {
@@ -93,7 +93,7 @@ function MainApp() {
       setAuthReady(true);
       if (user && user.emailVerified) {
         const lowerEmail = (user.email || '').trim().toLowerCase();
-        if (lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+        if (isBootstrappedAdminEmail(lowerEmail)) {
           await ensureAdminBootstrap({
             uid: user.uid,
             email: user.email,
@@ -258,7 +258,7 @@ function MainApp() {
   const handleAfterSignIn = async (user: FirebaseUser) => {
     if (!user.emailVerified) return;
     const lowerEmail = (user.email || '').trim().toLowerCase();
-    const isBootAdmin = lowerEmail === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    const isBootAdmin = isBootstrappedAdminEmail(lowerEmail);
     const isBootPrincipal = lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase();
 
     if (isBootAdmin) {

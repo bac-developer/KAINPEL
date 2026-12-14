@@ -76,6 +76,14 @@ export const dirtyDozenCases = [
     expected: 'PERMISSION_DENIED',
   },
   {
+    id: 'DD-08b',
+    name: 'Unverified Email Spoofing Secondary Superadmin Email',
+    collection: 'users',
+    operation: 'list',
+    actor: { uid: 'spoof_2', email: 'ppdb.sdbogota@gmail.com', email_verified: false },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
     id: 'DD-09',
     name: 'ID Poisoning (>128 chars or invalid symbols)',
     collection: 'daily_assessments',
