@@ -14,6 +14,7 @@ import {
   Info,
   Megaphone,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Save,
@@ -74,6 +75,7 @@ import {
   WeeklyReflection,
 } from '../types';
 import { ChecklistTable } from './ChecklistTable';
+import { SuperAdminChecklistReport } from './SuperAdminChecklistReport';
 
 interface AdminDashboardProps {
   adminProfile: UserProfile;
@@ -95,7 +97,8 @@ type AdminTab =
   | 'students'
   | 'assessments'
   | 'rubric'
-  | 'announcements';
+  | 'announcements'
+  | 'checklist_report';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   adminProfile,
@@ -1040,6 +1043,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               label: `Info Blast${activeAnnouncementsCount > 0 ? ` (${activeAnnouncementsCount})` : ''}`,
               icon: Megaphone,
             },
+            ...(isSuperAdmin
+              ? [
+                  {
+                    id: 'checklist_report',
+                    label: 'Laporan Ceklis PDF',
+                    icon: Printer,
+                  },
+                ]
+              : []),
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -2213,6 +2225,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB 9 (SUPERADMIN ONLY): LAPORAN STATUS CEKLIS PDF */}
+      {isSuperAdmin && activeTab === 'checklist_report' && (
+        <SuperAdminChecklistReport
+          adminProfile={adminProfile}
+          students={students}
+          classes={classes}
+          assessments={assessments}
+          rubric={rubric}
+        />
       )}
 
       {/* MODAL: EDIT / VERIFY USER */}
