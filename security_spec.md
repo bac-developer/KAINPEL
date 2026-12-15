@@ -13,6 +13,9 @@
 4. **Referential Integrity & Temporal Integrity**:
    - Every `/daily_assessments` and `/weekly_reflections` document must reference an existing `/students/{studentId}` on creation and match its `classId`, `parentUid`, and `teacherUids`.
    - `createdAt` and `updatedAt` must equal `request.time` on creation; `updatedAt` must equal `request.time` and `createdAt` is immutable on update.
+5. **Litbang Once-Per-Semester & Role Visibility**:
+   - Every `/litbang_submissions/{litbangId}` document ID must deterministically equal `${parentUid}_${semesterKey}` and can only be created once by a verified `orangtua` user (`allow update: if false`).
+   - Only the submitting parent (`parentUid == request.auth.uid`), Kepala Sekolah (`isPrincipal()`), and Superadmin (`isBootstrappedAdmin()`) can read/list `/litbang_submissions`. Teachers and regular non-superadmin admins are denied.
 
 ## 2. "Dirty Dozen" Attack Payloads (Must All Return PERMISSION_DENIED)
 1. **Self-Admin Escalation**: Unprivileged user creates `/users/{uid}` with `role: "admin", status: "verified"`.
@@ -28,3 +31,4 @@
 11. **Non-Admin Assessment Deletion**: Parent or Teacher attempts to delete `/daily_assessments/{id}` to erase low scores.
 12. **Client Timestamp Forgery**: User creates `/activity_logs/{id}` with a backdated `createdAt` timestamp (`!= request.time`) or `actorUid != request.auth.uid`.
 13. **Duplicate Student Claim Hijack**: Parent B attempts to overwrite `/student_claims/{claimId}` or `/students/{studentId}` already owned by Parent A.
+14. **Litbang Duplicate Semester / Unauthorized Viewer**: Parent attempts to update/resubmit `/litbang_submissions/{uid}_{semesterKey}` in the same semester, or a Guru / regular Admin attempts to list `/litbang_submissions`.

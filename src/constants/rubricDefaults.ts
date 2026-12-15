@@ -2,6 +2,7 @@ import {
   ChecklistStatus,
   CheckValue,
   DailyAssessment,
+  LitbangCategory,
   RubricCategory,
   RubricIndicator,
 } from '../types';
@@ -397,6 +398,63 @@ export function findWeeklyAssessment(
     if (bTime !== aTime) return bTime - aTime;
     return b.date.localeCompare(a.date);
   })[0];
+}
+
+export const LITBANG_CATEGORY_OPTIONS: { value: LitbangCategory; label: string }[] = [
+  { value: 'kurikulum_pembelajaran', label: 'Kurikulum & Pembelajaran' },
+  { value: 'karakter_kebopkrian', label: 'Pembiasaan Karakter & Nilai Kebopkrian' },
+  { value: 'sarana_prasarana', label: 'Sarana, Prasarana & Lingkungan Sekolah' },
+  { value: 'layanan_komunikasi', label: 'Layanan Sekolah & Komunikasi Orang Tua' },
+  { value: 'kegiatan_ekstrakurikuler', label: 'Kegiatan Siswa & Ekstrakurikuler' },
+  { value: 'lainnya', label: 'Usulan & Masukan Lainnya' },
+];
+
+export function getLitbangCategoryLabel(category: LitbangCategory | string): string {
+  return (
+    LITBANG_CATEGORY_OPTIONS.find((opt) => opt.value === category)?.label ||
+    'Usulan & Masukan Lainnya'
+  );
+}
+
+export function formatSemesterLabel(semesterKey: string): string {
+  const match = (semesterKey || '').match(/^(\d{4})_S([12])$/);
+  if (!match) return semesterKey;
+  const startYear = Number(match[1]);
+  const sem = Number(match[2]);
+  const endYear = startYear + 1;
+  return sem === 1
+    ? `Semester 1 (Ganjil) · TA ${startYear}/${endYear}`
+    : `Semester 2 (Genap) · TA ${startYear}/${endYear}`;
+}
+
+export function getCurrentSemesterInfo(refDate: Date = new Date()): {
+  semesterKey: string;
+  semesterNumber: 1 | 2;
+  academicYearLabel: string;
+  label: string;
+  periodMonthsLabel: string;
+} {
+  const year = refDate.getFullYear();
+  const month = refDate.getMonth() + 1; // 1..12
+  if (month >= 7) {
+    const semesterKey = `${year}_S1`;
+    return {
+      semesterKey,
+      semesterNumber: 1,
+      academicYearLabel: `${year}/${year + 1}`,
+      label: formatSemesterLabel(semesterKey),
+      periodMonthsLabel: `Juli – Desember ${year}`,
+    };
+  }
+  const startYear = year - 1;
+  const semesterKey = `${startYear}_S2`;
+  return {
+    semesterKey,
+    semesterNumber: 2,
+    academicYearLabel: `${startYear}/${year}`,
+    label: formatSemesterLabel(semesterKey),
+    periodMonthsLabel: `Januari – Juni ${year}`,
+  };
 }
 
 export function normalizeCheckValue(val: CheckValue | undefined): ChecklistStatus {

@@ -24,6 +24,7 @@ import {
   DEFAULT_INDICATORS,
   DEFAULT_INSTRUCTIONS,
   DEFAULT_REFLECTION_PROMPTS,
+  getCurrentSemesterInfo,
   getIsoWeekNumber,
   isBootstrappedAdminEmail,
   isLegacyInstructions,
@@ -46,6 +47,8 @@ import {
   ClassRosterEntry,
   DailyAssessment,
   EmailInvite,
+  LitbangCategory,
+  LitbangSubmission,
   RubricConfig,
   Student,
   UserProfile,
@@ -2860,4 +2863,154 @@ export async function updateOwnProfile(params: {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
+
+// Litbang (Usulan & Masukan Orang Tua — dibatasi 1 kali tiap semester)
+export async function submitLitbangFeedback(params: {
+  profile: UserProfile;
+  student: Student | null;
+  category: LitbangCategory;
+  aspectRating: number;
+  suggestion: string;
+  feedback: string;
+}) {
+  if (params.profile.role !== 'orangtua' || params.profile.status !== 'verified') {
+    throw new Error('Hanya akun Orang Tua/Wali yang terverifikasi yang dapat mengisi Litbang.');
+  }
+
+  const cleanSuggestion = clampStr(params.suggestion, VALIDATION_LIMITS.LITBANG_TEXT_MAX);
+  const cleanFeedback = clampStr(params.feedback, VALIDATION_LIMITS.LITBANG_TEXT_MAX);
+
+  if (cleanSuggestion.length < 5) {
+    throw new Error('Usulan untuk sekolah minimal 5 karakter.');
+  }
+  if (cleanFeedback.length < 5) {
+    throw new Error('Masukan/evaluasi untuk sekolah minimal 5 karakter.');
+  }
+
+  const rating = Math.min(5, Math.max(1, Math.round(Number(params.aspectRating) || 5)));
+  const semester = getCurrentSemesterInfo();
+  const cleanUid = sanitizeId(params.profile.uid);
+  const docId = sanitizeId(`${cleanUid}_${semester.semesterKey}`);
+  const path = `litbang_submissions/${docId}`;
+
+  try {
+    const docRef = doc(db, 'litbang_submissions', docId);
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      throw new Error(
+        `Anda sudah mengirimkan usulan & masukan Litbang untuk ${semester.label}. Pengisian dibatasi satu kali tiap semester.`
+      );
+    }
+
+    const studentId = params.student?.id ? sanitizeId(params.student.id) : '';
+    const studentName = clampStr(
+      params.student?.studentName || params.profile.requestedStudentName,
+      VALIDATION_LIMITS.NAME_MAX
+    );
+    const classId = params.student?.classId
+      ? sanitizeClassDocId(params.student.classId)
+      : params.profile.assignedClasses[0]
+      ? sanitizeClassDocId(params.profile.assignedClasses[0])
+      : '';
+
+    await setDoc(docRef, {
+      parentUid: cleanUid,
+      parentName: clampStr(params.profile.fullName, VALIDATION_LIMITS.NAME_MAX) || 'Orang Tua/Wali',
+      studentId,
+      studentName,
+      classId,
+      semesterKey: semester.semesterKey,
+      semesterLabel: clampStr(semester.label, VALIDATION_LIMITS.LITBANG_SEMESTER_LABEL_MAX),
+      category: params.category,
+      aspectRating: rating,
+      suggestion: cleanSuggestion,
+      feedback: cleanFeedback,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await logActivity({
+      actorUid: cleanUid,
+      actorName: params.profile.fullName,
+      actorRole: 'orangtua',
+      actorClass: classId,
+      actionType: 'LITBANG_SUBMITTED',
+      targetType: 'litbang_submission',
+      targetId: docId,
+      summary: `${params.profile.fullName} mengirim usulan & masukan Litbang (${semester.label}).`,
+    });
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('sudah mengirimkan') ||
+        err.message.includes('minimal 5') ||
+        err.message.includes('Hanya akun'))
+    ) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeLitbangForParent(
+  parentUid: string,
+  cb: (items: LitbangSubmission[]) => void
+) {
+  const q = query(
+    collection(db, 'litbang_submissions'),
+    where('parentUid', '==', parentUid),
+    limit(20)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ ...(d.data() as LitbangSubmission), id: d.id }));
+      list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+      cb(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'litbang_submissions')
+  );
+}
+
+export function subscribeAllLitbangSubmissions(cb: (items: LitbangSubmission[]) => void) {
+  const q = query(
+    collection(db, 'litbang_submissions'),
+    orderBy('createdAt', 'desc'),
+    limit(500)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(snap.docs.map((d) => ({ ...(d.data() as LitbangSubmission), id: d.id })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'litbang_submissions')
+  );
+}
+
+export async function superAdminDeleteLitbangSubmission(params: {
+  adminUid: string;
+  adminName: string;
+  submission: LitbangSubmission;
+}) {
+  if (!params.submission.id) return;
+  const docId = sanitizeId(params.submission.id);
+  const path = `litbang_submissions/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'litbang_submissions', docId));
+    await logActivity({
+      actorUid: params.adminUid,
+      actorName: params.adminName,
+      actorRole: 'admin',
+      actorClass: params.submission.classId || '',
+      actionType: 'SUPERADMIN_LITBANG_DELETED',
+      targetType: 'litbang_submission',
+      targetId: docId,
+      summary: `Superadmin menghapus entri Litbang dari ${params.submission.parentName} (${params.submission.semesterLabel}).`,
+      severity: 'warning',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 

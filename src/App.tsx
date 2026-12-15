@@ -6,7 +6,7 @@ import {
   signOut,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { BookOpen, LayoutDashboard, LogOut, Megaphone, UserCog } from 'lucide-react';
+import { BookOpen, LayoutDashboard, LogOut, Megaphone, MessageSquarePlus, UserCog } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
@@ -25,9 +25,11 @@ import {
   subscribeActivityLogs,
   subscribeActiveAnnouncementsForRole,
   subscribeAllAnnouncements,
+  subscribeAllLitbangSubmissions,
   subscribeAllUsers,
   subscribeAssessmentsByRole,
   subscribeClasses,
+  subscribeLitbangForParent,
   subscribeMyProfile,
   subscribeReflectionsByRole,
   subscribeRubric,
@@ -38,6 +40,7 @@ import {
   Announcement,
   ClassRoom,
   DailyAssessment,
+  LitbangSubmission,
   RubricConfig,
   Student,
   UserProfile,
@@ -48,6 +51,7 @@ import { AuthPortal } from './components/AuthPortal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { getAnnouncementVersionKey, InfoBlastModal } from './components/InfoBlastModal';
+import { LitbangPortal } from './components/LitbangPortal';
 import { ManualBook, ManualRoleTab } from './components/ManualBook';
 import { ParentDashboard } from './components/ParentDashboard';
 import { PrincipalDashboard } from './components/PrincipalDashboard';
@@ -62,7 +66,7 @@ function MainApp() {
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
-  const [activePage, setActivePage] = useState<'dashboard' | 'manual'>('dashboard');
+  const [activePage, setActivePage] = useState<'dashboard' | 'manual' | 'litbang'>('dashboard');
 
   const [classes, setClasses] = useState<ClassRoom[]>([]);
   const [rubric, setRubric] = useState<RubricConfig>({
@@ -82,6 +86,7 @@ function MainApp() {
   const [reflections, setReflections] = useState<WeeklyReflection[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [litbangSubmissions, setLitbangSubmissions] = useState<LitbangSubmission[]>([]);
   const [ackAnnKeys, setAckAnnKeys] = useState<string[]>([]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -177,18 +182,28 @@ function MainApp() {
       setReflections([]);
       setActivityLogs([]);
       setAnnouncements([]);
+      setLitbangSubmissions([]);
       setAckAnnKeys([]);
       setInfoModalOpen(false);
       return;
     }
 
     const role = userProfile.role;
+    const isSuperAdminUser = role === 'admin' && isBootstrappedAdminEmail(userProfile.email);
     const unsubs: Array<() => void> = [];
 
     if (role === 'admin' || role === 'kepala_sekolah' || role === 'guru' || role === 'orangtua') {
       unsubs.push(subscribeStudentsByRole(firebaseUser.uid, role, setStudents));
       unsubs.push(subscribeAssessmentsByRole(firebaseUser.uid, role, setAssessments));
       unsubs.push(subscribeReflectionsByRole(firebaseUser.uid, role, setReflections));
+    }
+
+    if (role === 'kepala_sekolah' || isSuperAdminUser) {
+      unsubs.push(subscribeAllLitbangSubmissions(setLitbangSubmissions));
+    } else if (role === 'orangtua') {
+      unsubs.push(subscribeLitbangForParent(firebaseUser.uid, setLitbangSubmissions));
+    } else {
+      setLitbangSubmissions([]);
     }
 
     if (role === 'admin') {
@@ -370,6 +385,10 @@ function MainApp() {
       : 'orangtua';
 
   const isParentOrTeacher = userProfile.role === 'orangtua' || userProfile.role === 'guru';
+  const isSuperAdmin =
+    userProfile.role === 'admin' && isBootstrappedAdminEmail(userProfile.email);
+  const canViewAllLitbang = userProfile.role === 'kepala_sekolah' || isSuperAdmin;
+  const canAccessLitbang = userProfile.role === 'orangtua' || canViewAllLitbang;
   const ackSet = new Set(ackAnnKeys);
   const unreadAnnKeys = new Set(
     announcements
@@ -448,6 +467,29 @@ function MainApp() {
             </button>
           )}
 
+          {canAccessLitbang && (
+            <button
+              type="button"
+              onClick={() =>
+                setActivePage(activePage === 'litbang' ? 'dashboard' : 'litbang')
+              }
+              aria-label="Litbang Sekolah"
+              title="Litbang — Usulan & Masukan Orang Tua"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#1B365D] ${
+                activePage === 'litbang'
+                  ? 'bg-[#1B365D] text-white border-[#1B365D]'
+                  : 'text-slate-700 bg-white border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <MessageSquarePlus
+                className={`w-3.5 h-3.5 ${
+                  activePage === 'litbang' ? 'text-white' : 'text-[#1B365D]'
+                }`}
+              />
+              <span className="hidden sm:inline">Litbang</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setProfileModalOpen(true)}
@@ -475,6 +517,16 @@ function MainApp() {
           <ManualBook
             defaultRole={defaultManualRole}
             rubric={rubric}
+            onBack={() => setActivePage('dashboard')}
+          />
+        ) : activePage === 'litbang' && canAccessLitbang ? (
+          <LitbangPortal
+            profile={userProfile}
+            isSuperAdmin={isSuperAdmin}
+            isViewerOnly={canViewAllLitbang}
+            students={students}
+            classes={classes}
+            submissions={litbangSubmissions}
             onBack={() => setActivePage('dashboard')}
           />
         ) : (

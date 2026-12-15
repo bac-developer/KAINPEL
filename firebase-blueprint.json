@@ -346,6 +346,51 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LitbangSubmission": {
+      "title": "LitbangSubmission",
+      "description": "Parent R&D suggestion and feedback submission limited to once per academic semester.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 20 },
+        "semesterKey": { "type": "string", "minLength": 6, "maxLength": 16, "pattern": "^[0-9]{4}_S[12]$" },
+        "semesterLabel": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "kurikulum_pembelajaran",
+            "karakter_kebopkrian",
+            "sarana_prasarana",
+            "layanan_komunikasi",
+            "kegiatan_ekstrakurikuler",
+            "lainnya"
+          ]
+        },
+        "aspectRating": { "type": "number" },
+        "suggestion": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "feedback": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentUid",
+        "parentName",
+        "studentId",
+        "studentName",
+        "classId",
+        "semesterKey",
+        "semesterLabel",
+        "category",
+        "aspectRating",
+        "suggestion",
+        "feedback",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -400,6 +445,10 @@
     "/announcements/{announcementId}": {
       "schema": { "$ref": "#/entities/Announcement" },
       "description": "Info blast announcements sent by Admin and displayed as popups to Orang Tua and Guru."
+    },
+    "/litbang_submissions/{litbangId}": {
+      "schema": { "$ref": "#/entities/LitbangSubmission" },
+      "description": "Parent Litbang (suggestions and feedback) submissions locked to once per semester per parent."
     }
   }
 }

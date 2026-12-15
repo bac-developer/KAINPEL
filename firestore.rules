@@ -950,5 +950,72 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow delete: if isValidId(announcementId) && isAdmin();
     }
+
+    // 10. Litbang Submissions Collection (Parent Suggestions & Feedback, 1x per Semester)
+    match /litbang_submissions/{litbangId} {
+      function isValidLitbangSubmission(data) {
+        return data.keys().hasAll([
+            'parentUid', 'parentName', 'studentId', 'studentName', 'classId',
+            'semesterKey', 'semesterLabel', 'category', 'aspectRating',
+            'suggestion', 'feedback', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'parentUid', 'parentName', 'studentId', 'studentName', 'classId',
+            'semesterKey', 'semesterLabel', 'category', 'aspectRating',
+            'suggestion', 'feedback', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.parentUid) &&
+          data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
+          data.studentId is string && data.studentId.size() <= 128 && (data.studentId == '' || isValidId(data.studentId)) &&
+          data.studentName is string && data.studentName.size() <= 120 &&
+          data.classId is string && data.classId.size() <= 20 && (data.classId == '' || isValidClassId(data.classId)) &&
+          data.semesterKey is string && data.semesterKey.size() >= 6 && data.semesterKey.size() <= 16 && data.semesterKey.matches('^[0-9]{4}_S[12]$') &&
+          data.semesterLabel is string && data.semesterLabel.size() >= 3 && data.semesterLabel.size() <= 80 &&
+          data.category in [
+            'kurikulum_pembelajaran',
+            'karakter_kebopkrian',
+            'sarana_prasarana',
+            'layanan_komunikasi',
+            'kegiatan_ekstrakurikuler',
+            'lainnya'
+          ] &&
+          data.aspectRating is int && data.aspectRating >= 1 && data.aspectRating <= 5 &&
+          data.suggestion is string && data.suggestion.size() >= 5 && data.suggestion.size() <= 2000 &&
+          data.feedback is string && data.feedback.size() >= 5 && data.feedback.size() <= 2000 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(litbangId) && (
+        isBootstrappedAdmin() ||
+        isPrincipal() ||
+        (
+          isEmailVerified() && (
+            (resource == null && litbangId.matches('^' + request.auth.uid + '_[0-9]{4}_S[12]$')) ||
+            (resource != null && existing().parentUid == request.auth.uid)
+          )
+        )
+      );
+      allow list: if isBootstrappedAdmin() || isPrincipal() || (
+        isEmailVerified() && existing().parentUid == request.auth.uid
+      );
+      allow create: if isValidId(litbangId) && isEmailVerified() && isValidLitbangSubmission(incoming()) &&
+        incoming().parentUid == request.auth.uid &&
+        litbangId == incoming().parentUid + '_' + incoming().semesterKey &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+        (
+          incoming().studentId == '' ||
+          (
+            exists(/databases/$(database)/documents/students/$(incoming().studentId)) &&
+            get(/databases/$(database)/documents/students/$(incoming().studentId)).data.parentUid == request.auth.uid
+          )
+        );
+      allow update: if false;
+      allow delete: if isValidId(litbangId) && isBootstrappedAdmin();
+    }
   }
 }

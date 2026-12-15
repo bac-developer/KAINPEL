@@ -25,6 +25,9 @@ export const VALIDATION_LIMITS = {
   RUBRIC_SUBTITLE_MAX: 200,
   ANNOUNCEMENT_TITLE_MAX: 150,
   ANNOUNCEMENT_MESSAGE_MAX: 2000,
+  LITBANG_TEXT_MAX: 2000,
+  LITBANG_SEMESTER_KEY_MAX: 16,
+  LITBANG_SEMESTER_LABEL_MAX: 80,
 } as const;
 
 export interface UserProfile {
@@ -209,6 +212,31 @@ export interface Announcement {
   active: boolean;
   senderUid: string;
   senderName: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export type LitbangCategory =
+  | 'kurikulum_pembelajaran'
+  | 'karakter_kebopkrian'
+  | 'sarana_prasarana'
+  | 'layanan_komunikasi'
+  | 'kegiatan_ekstrakurikuler'
+  | 'lainnya';
+
+export interface LitbangSubmission {
+  id?: string;
+  parentUid: string;
+  parentName: string;
+  studentId: string;
+  studentName: string;
+  classId: string;
+  semesterKey: string;
+  semesterLabel: string;
+  category: LitbangCategory;
+  aspectRating: number;
+  suggestion: string;
+  feedback: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }

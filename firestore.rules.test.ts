@@ -126,4 +126,22 @@ export const dirtyDozenCases = [
     payload: { claimedByUid: 'parent_2' },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 'DD-14',
+    name: 'Litbang Resubmit / Update in Same Semester',
+    collection: 'litbang_submissions',
+    operation: 'update',
+    actor: { uid: 'parent_1', email: 'parent1@example.com', email_verified: true },
+    targetDoc: { parentUid: 'parent_1', semesterKey: '2026_S1' },
+    payload: { suggestion: 'Updated suggestion' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-15',
+    name: 'Teacher Unauthorized List on /litbang_submissions',
+    collection: 'litbang_submissions',
+    operation: 'list',
+    actor: { uid: 'teacher_1', email: 'teacher1@example.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
