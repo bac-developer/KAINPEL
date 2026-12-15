@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -29,19 +30,26 @@ import {
 import {
   ClassRoom,
   LitbangCategory,
+  LitbangPoll,
+  LitbangPollVote,
   LitbangSubmission,
   Student,
   UserProfile,
   VALIDATION_LIMITS,
 } from '../types';
+import { LitbangPollingSection } from './LitbangPollingSection';
 
 interface LitbangPortalProps {
   profile: UserProfile;
   isSuperAdmin: boolean;
   isViewerOnly: boolean; // true for Kepala Sekolah & Superadmin
+  canAccessFeedbackSection: boolean;
   students: Student[];
   classes: ClassRoom[];
   submissions: LitbangSubmission[];
+  polls: LitbangPoll[];
+  myVotes: LitbangPollVote[];
+  initialSubTab?: 'feedback' | 'polling';
   onBack: () => void;
 }
 
@@ -70,12 +78,32 @@ export const LitbangPortal: React.FC<LitbangPortalProps> = ({
   profile,
   isSuperAdmin,
   isViewerOnly,
+  canAccessFeedbackSection,
   students,
   classes,
   submissions,
+  polls,
+  myVotes,
+  initialSubTab = 'feedback',
   onBack,
 }) => {
   const currentSemester = useMemo(() => getCurrentSemesterInfo(), []);
+  const [subTab, setSubTab] = useState<'feedback' | 'polling'>(
+    !canAccessFeedbackSection ? 'polling' : initialSubTab
+  );
+
+  useEffect(() => {
+    if (!canAccessFeedbackSection) {
+      setSubTab('polling');
+    } else if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [canAccessFeedbackSection, initialSubTab]);
+
+  const activePollCount = useMemo(
+    () => polls.filter((p) => p.active).length,
+    [polls]
+  );
 
   // Parent submission state
   const [selectedStudentId, setSelectedStudentId] = useState<string>(students[0]?.id || '');
@@ -272,29 +300,90 @@ export const LitbangPortal: React.FC<LitbangPortalProps> = ({
     year: 'numeric',
   });
 
+  const effectiveSubTab = !canAccessFeedbackSection ? 'polling' : subTab;
+
+  const portalNavHeader = (
+    <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 no-print">
+      <div className="space-y-1">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B365D] hover:underline"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Kembali ke Dasbor</span>
+        </button>
+        <h1 className="text-xl font-bold text-slate-900">
+          Litbang SD BOPKRI Gondolayu
+        </h1>
+        <p className="text-xs text-slate-500">
+          Pusat Penelitian & Pengembangan: aspirasi orang tua serta polling kebijakan sekolah secara terbuka.
+        </p>
+      </div>
+
+      <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start md:self-auto shrink-0">
+        {canAccessFeedbackSection && (
+          <button
+            type="button"
+            onClick={() => setSubTab('feedback')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              effectiveSubTab === 'feedback'
+                ? 'bg-white text-[#1B365D] shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span>Usulan & Masukan</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setSubTab('polling')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            effectiveSubTab === 'polling'
+              ? 'bg-white text-[#1B365D] shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" />
+          <span>
+            Polling Sekolah{activePollCount > 0 ? ` (${activePollCount})` : ''}
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+
+  if (effectiveSubTab === 'polling') {
+    return (
+      <div className="space-y-6">
+        {portalNavHeader}
+        <LitbangPollingSection
+          profile={profile}
+          isSuperAdmin={isSuperAdmin}
+          polls={polls}
+          myVotes={myVotes}
+        />
+      </div>
+    );
+  }
+
   // VIEW 1: KEPALA SEKOLAH & SUPERADMIN (LIHAT SEMUA, DOWNLOAD & CETAK)
   if (isViewerOnly) {
     return (
       <div className="space-y-6">
+        {portalNavHeader}
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 no-print">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
             <div className="space-y-1">
-              <button
-                type="button"
-                onClick={onBack}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B365D] hover:underline mb-1"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Kembali ke Dasbor</span>
-              </button>
               <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span>Litbang SD BOPKRI Gondolayu</span>
+                <span>Usulan & Masukan Orang Tua</span>
                 <span aria-hidden="true">·</span>
                 <span>{isSuperAdmin ? 'Akses Superadmin' : 'Akses Kepala Sekolah'}</span>
               </div>
-              <h1 className="text-xl font-bold text-slate-900">
+              <h2 className="text-lg font-bold text-slate-900">
                 Rekapitulasi Usulan & Masukan Orang Tua (Litbang)
-              </h1>
+              </h2>
               <p className="text-xs text-slate-500">
                 Seluruh aspirasi, usulan pengembangan, dan masukan evaluasi dari orang tua murid setiap semester.
               </p>
@@ -733,33 +822,21 @@ export const LitbangPortal: React.FC<LitbangPortalProps> = ({
   // VIEW 2: ORANG TUA (ISI USULAN & MASUKAN — DIBATASI 1 KALI TIAP SEMESTER)
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B365D] hover:underline"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Kembali ke Dasbor</span>
-        </button>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span>Litbang SD BOPKRI Gondolayu</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-semibold text-[#1B365D]">{currentSemester.label}</span>
-              <span aria-hidden="true">·</span>
-              <span>{currentSemester.periodMonthsLabel}</span>
-            </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-0.5">
-              Usulan & Masukan Orang Tua kepada Sekolah
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Sampaikan ide pengembangan, saran kurikulum, fasilitas, atau masukan layanan untuk kemajuan sekolah. Pengisian dibatasi <strong>1 (satu) kali setiap semester</strong>.
-            </p>
-          </div>
+      {portalNavHeader}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span>Usulan & Masukan Orang Tua</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-semibold text-[#1B365D]">{currentSemester.label}</span>
+          <span aria-hidden="true">·</span>
+          <span>{currentSemester.periodMonthsLabel}</span>
         </div>
+        <h2 className="text-lg font-bold text-slate-900">
+          Usulan & Masukan Orang Tua kepada Sekolah
+        </h2>
+        <p className="text-xs text-slate-500">
+          Sampaikan ide pengembangan, saran kurikulum, fasilitas, atau masukan layanan untuk kemajuan sekolah. Pengisian dibatasi <strong>1 (satu) kali setiap semester</strong>.
+        </p>
       </div>
 
       {submitSuccess && (

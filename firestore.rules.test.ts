@@ -144,4 +144,22 @@ export const dirtyDozenCases = [
     actor: { uid: 'teacher_1', email: 'teacher1@example.com', email_verified: true },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 'DD-16',
+    name: 'Non-Superadmin Poll Creation on /litbang_polls',
+    collection: 'litbang_polls',
+    operation: 'create',
+    actor: { uid: 'parent_1', email: 'parent1@example.com', email_verified: true },
+    payload: { title: 'Unauthorized Poll', options: ['A', 'B'] },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-17',
+    name: 'Parent Vote Stuffing on /litbang_polls without Atomic Lock',
+    collection: 'litbang_polls',
+    operation: 'update',
+    actor: { uid: 'parent_1', email: 'parent1@example.com', email_verified: true },
+    payload: { voteCounts: [99, 0], totalVotes: 99 },
+    expected: 'PERMISSION_DENIED',
+  },
 ];

@@ -28,6 +28,9 @@ export const VALIDATION_LIMITS = {
   LITBANG_TEXT_MAX: 2000,
   LITBANG_SEMESTER_KEY_MAX: 16,
   LITBANG_SEMESTER_LABEL_MAX: 80,
+  POLL_TITLE_MAX: 160,
+  POLL_DESC_MAX: 600,
+  POLL_OPTION_MAX: 120,
 } as const;
 
 export interface UserProfile {
@@ -239,4 +242,27 @@ export interface LitbangSubmission {
   feedback: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+export interface LitbangPoll {
+  id: string;
+  title: string;
+  description: string;
+  options: string[];
+  voteCounts: number[];
+  totalVotes: number;
+  active: boolean;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface LitbangPollVote {
+  id?: string;
+  pollId: string;
+  parentUid: string;
+  optionIndex: number;
+  optionLabel: string;
+  createdAt: Timestamp | null;
 }

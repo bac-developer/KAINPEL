@@ -30,6 +30,8 @@ import {
   subscribeAssessmentsByRole,
   subscribeClasses,
   subscribeLitbangForParent,
+  subscribeLitbangPolls,
+  subscribeMyLitbangPollVotes,
   subscribeMyProfile,
   subscribeReflectionsByRole,
   subscribeRubric,
@@ -40,6 +42,8 @@ import {
   Announcement,
   ClassRoom,
   DailyAssessment,
+  LitbangPoll,
+  LitbangPollVote,
   LitbangSubmission,
   RubricConfig,
   Student,
@@ -51,6 +55,7 @@ import { AuthPortal } from './components/AuthPortal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { getAnnouncementVersionKey, InfoBlastModal } from './components/InfoBlastModal';
+import { LitbangPollingSection } from './components/LitbangPollingSection';
 import { LitbangPortal } from './components/LitbangPortal';
 import { ManualBook, ManualRoleTab } from './components/ManualBook';
 import { ParentDashboard } from './components/ParentDashboard';
@@ -87,6 +92,9 @@ function MainApp() {
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [litbangSubmissions, setLitbangSubmissions] = useState<LitbangSubmission[]>([]);
+  const [litbangPolls, setLitbangPolls] = useState<LitbangPoll[]>([]);
+  const [myPollVotes, setMyPollVotes] = useState<LitbangPollVote[]>([]);
+  const [litbangInitialTab, setLitbangInitialTab] = useState<'feedback' | 'polling'>('feedback');
   const [ackAnnKeys, setAckAnnKeys] = useState<string[]>([]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
@@ -183,6 +191,8 @@ function MainApp() {
       setActivityLogs([]);
       setAnnouncements([]);
       setLitbangSubmissions([]);
+      setLitbangPolls([]);
+      setMyPollVotes([]);
       setAckAnnKeys([]);
       setInfoModalOpen(false);
       return;
@@ -196,6 +206,7 @@ function MainApp() {
       unsubs.push(subscribeStudentsByRole(firebaseUser.uid, role, setStudents));
       unsubs.push(subscribeAssessmentsByRole(firebaseUser.uid, role, setAssessments));
       unsubs.push(subscribeReflectionsByRole(firebaseUser.uid, role, setReflections));
+      unsubs.push(subscribeLitbangPolls(setLitbangPolls));
     }
 
     if (role === 'kepala_sekolah' || isSuperAdminUser) {
@@ -204,6 +215,12 @@ function MainApp() {
       unsubs.push(subscribeLitbangForParent(firebaseUser.uid, setLitbangSubmissions));
     } else {
       setLitbangSubmissions([]);
+    }
+
+    if (role === 'orangtua') {
+      unsubs.push(subscribeMyLitbangPollVotes(firebaseUser.uid, setMyPollVotes));
+    } else {
+      setMyPollVotes([]);
     }
 
     if (role === 'admin') {
@@ -388,7 +405,9 @@ function MainApp() {
   const isSuperAdmin =
     userProfile.role === 'admin' && isBootstrappedAdminEmail(userProfile.email);
   const canViewAllLitbang = userProfile.role === 'kepala_sekolah' || isSuperAdmin;
-  const canAccessLitbang = userProfile.role === 'orangtua' || canViewAllLitbang;
+  const canAccessFeedbackSection = userProfile.role === 'orangtua' || canViewAllLitbang;
+  const canAccessLitbang = true;
+  const activePollsCount = litbangPolls.filter((p) => p.active).length;
   const ackSet = new Set(ackAnnKeys);
   const unreadAnnKeys = new Set(
     announcements
@@ -470,11 +489,16 @@ function MainApp() {
           {canAccessLitbang && (
             <button
               type="button"
-              onClick={() =>
-                setActivePage(activePage === 'litbang' ? 'dashboard' : 'litbang')
-              }
+              onClick={() => {
+                if (activePage === 'litbang') {
+                  setActivePage('dashboard');
+                } else {
+                  setLitbangInitialTab(canAccessFeedbackSection ? 'feedback' : 'polling');
+                  setActivePage('litbang');
+                }
+              }}
               aria-label="Litbang Sekolah"
-              title="Litbang — Usulan & Masukan Orang Tua"
+              title="Litbang — Usulan, Masukan & Polling Sekolah"
               className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#1B365D] ${
                 activePage === 'litbang'
                   ? 'bg-[#1B365D] text-white border-[#1B365D]'
@@ -486,7 +510,9 @@ function MainApp() {
                   activePage === 'litbang' ? 'text-white' : 'text-[#1B365D]'
                 }`}
               />
-              <span className="hidden sm:inline">Litbang</span>
+              <span className="hidden sm:inline">
+                Litbang{activePollsCount > 0 ? ` · ${activePollsCount}` : ''}
+              </span>
             </button>
           )}
 
@@ -524,13 +550,17 @@ function MainApp() {
             profile={userProfile}
             isSuperAdmin={isSuperAdmin}
             isViewerOnly={canViewAllLitbang}
+            canAccessFeedbackSection={canAccessFeedbackSection}
             students={students}
             classes={classes}
             submissions={litbangSubmissions}
+            polls={litbangPolls}
+            myVotes={myPollVotes}
+            initialSubTab={litbangInitialTab}
             onBack={() => setActivePage('dashboard')}
           />
         ) : (
-          <>
+          <div className="space-y-8">
             {userProfile.role === 'admin' && (
               <AdminDashboard
                 adminProfile={userProfile}
@@ -572,7 +602,19 @@ function MainApp() {
                 rubric={rubric}
               />
             )}
-          </>
+
+            <LitbangPollingSection
+              profile={userProfile}
+              isSuperAdmin={isSuperAdmin}
+              polls={litbangPolls}
+              myVotes={myPollVotes}
+              compact
+              onOpenFullLitbang={() => {
+                setLitbangInitialTab('polling');
+                setActivePage('litbang');
+              }}
+            />
+          </div>
         )}
       </main>
 

@@ -16,6 +16,10 @@
 5. **Litbang Once-Per-Semester & Role Visibility**:
    - Every `/litbang_submissions/{litbangId}` document ID must deterministically equal `${parentUid}_${semesterKey}` and can only be created once by a verified `orangtua` user (`allow update: if false`).
    - Only the submitting parent (`parentUid == request.auth.uid`), Kepala Sekolah (`isPrincipal()`), and Superadmin (`isBootstrappedAdmin()`) can read/list `/litbang_submissions`. Teachers and regular non-superadmin admins are denied.
+6. **Litbang Polling Integrity & Atomicity**:
+   - Only Superadmin (`isBootstrappedAdmin()`) can create, toggle/edit, or delete `/litbang_polls/{pollId}`.
+   - Only verified `orangtua` users can vote, exactly once per poll, via an atomic transaction creating `/litbang_poll_votes/{pollId}_{parentUid}` and incrementing only the chosen option's count in `voteCounts` + `totalVotes` by `+1`.
+   - All verified users can read `/litbang_polls` aggregate results to display live charts/diagrams, while individual vote documents remain isolated to the voter and Superadmin.
 
 ## 2. "Dirty Dozen" Attack Payloads (Must All Return PERMISSION_DENIED)
 1. **Self-Admin Escalation**: Unprivileged user creates `/users/{uid}` with `role: "admin", status: "verified"`.
@@ -32,3 +36,4 @@
 12. **Client Timestamp Forgery**: User creates `/activity_logs/{id}` with a backdated `createdAt` timestamp (`!= request.time`) or `actorUid != request.auth.uid`.
 13. **Duplicate Student Claim Hijack**: Parent B attempts to overwrite `/student_claims/{claimId}` or `/students/{studentId}` already owned by Parent A.
 14. **Litbang Duplicate Semester / Unauthorized Viewer**: Parent attempts to update/resubmit `/litbang_submissions/{uid}_{semesterKey}` in the same semester, or a Guru / regular Admin attempts to list `/litbang_submissions`.
+15. **Non-Superadmin Poll Creation / Vote Stuffing**: Teacher, Parent, or regular Admin attempts to create `/litbang_polls/{pollId}`, vote twice, or increment `voteCounts` without an atomic `/litbang_poll_votes` write.

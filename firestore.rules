@@ -1017,5 +1017,145 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(litbangId) && isBootstrappedAdmin();
     }
+
+    // 11. Litbang Polls Collection (Created by Superadmin, Aggregate Counts Visible to All Verified Users)
+    match /litbang_polls/{pollId} {
+      function isValidLitbangPoll(data) {
+        return data.keys().hasAll([
+            'id', 'title', 'description', 'options', 'voteCounts',
+            'totalVotes', 'active', 'createdByUid', 'createdByName',
+            'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'id', 'title', 'description', 'options', 'voteCounts',
+            'totalVotes', 'active', 'createdByUid', 'createdByName',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.id) &&
+          data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+          data.description is string && data.description.size() <= 600 &&
+          data.options is list && data.options.size() >= 2 && data.options.size() <= 8 &&
+          data.options[0] is string && data.options[0].size() >= 1 && data.options[0].size() <= 120 &&
+          data.voteCounts is list && data.voteCounts.size() == data.options.size() &&
+          data.voteCounts[0] is int && data.voteCounts[0] >= 0 &&
+          data.totalVotes is int && data.totalVotes >= 0 &&
+          data.active is bool &&
+          isValidId(data.createdByUid) &&
+          data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+      }
+
+      function isZeroVoteCounts(counts) {
+        return counts.size() >= 2 &&
+          counts[0] == 0 &&
+          counts[1] == 0 &&
+          (counts.size() <= 2 || counts[2] == 0) &&
+          (counts.size() <= 3 || counts[3] == 0) &&
+          (counts.size() <= 4 || counts[4] == 0) &&
+          (counts.size() <= 5 || counts[5] == 0) &&
+          (counts.size() <= 6 || counts[6] == 0) &&
+          (counts.size() <= 7 || counts[7] == 0);
+      }
+
+      function isSingleVoteIncrement(oldCounts, newCounts, chosenIdx) {
+        return chosenIdx is int &&
+          chosenIdx >= 0 &&
+          chosenIdx < oldCounts.size() &&
+          newCounts.size() == oldCounts.size() &&
+          newCounts[chosenIdx] == oldCounts[chosenIdx] + 1 &&
+          (oldCounts.size() <= 0 || chosenIdx == 0 || newCounts[0] == oldCounts[0]) &&
+          (oldCounts.size() <= 1 || chosenIdx == 1 || newCounts[1] == oldCounts[1]) &&
+          (oldCounts.size() <= 2 || chosenIdx == 2 || newCounts[2] == oldCounts[2]) &&
+          (oldCounts.size() <= 3 || chosenIdx == 3 || newCounts[3] == oldCounts[3]) &&
+          (oldCounts.size() <= 4 || chosenIdx == 4 || newCounts[4] == oldCounts[4]) &&
+          (oldCounts.size() <= 5 || chosenIdx == 5 || newCounts[5] == oldCounts[5]) &&
+          (oldCounts.size() <= 6 || chosenIdx == 6 || newCounts[6] == oldCounts[6]) &&
+          (oldCounts.size() <= 7 || chosenIdx == 7 || newCounts[7] == oldCounts[7]);
+      }
+
+      allow get: if isValidId(pollId) && isEmailVerified();
+      allow list: if isEmailVerified();
+      allow create: if isValidId(pollId) && isBootstrappedAdmin() && isValidLitbangPoll(incoming()) &&
+        incoming().id == pollId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().totalVotes == 0 &&
+        isZeroVoteCounts(incoming().voteCounts) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(pollId) && isEmailVerified() && isValidLitbangPoll(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdByName == existing().createdByName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isBootstrappedAdmin() &&
+            incoming().options == existing().options &&
+            incoming().voteCounts == existing().voteCounts &&
+            incoming().totalVotes == existing().totalVotes &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'active', 'updatedAt'])
+          ) ||
+          (
+            existing().active == true &&
+            incoming().options == existing().options &&
+            incoming().totalVotes == existing().totalVotes + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['voteCounts', 'totalVotes', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+            !exists(/databases/$(database)/documents/litbang_poll_votes/$(pollId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/litbang_poll_votes/$(pollId + '_' + request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/litbang_poll_votes/$(pollId + '_' + request.auth.uid)).data.parentUid == request.auth.uid &&
+            isSingleVoteIncrement(
+              existing().voteCounts,
+              incoming().voteCounts,
+              getAfter(/databases/$(database)/documents/litbang_poll_votes/$(pollId + '_' + request.auth.uid)).data.optionIndex
+            )
+          )
+        );
+      allow delete: if isValidId(pollId) && isBootstrappedAdmin();
+    }
+
+    // 12. Litbang Poll Votes Collection (1 Vote per Parent per Poll Uniqueness Lock)
+    match /litbang_poll_votes/{voteId} {
+      function isValidLitbangPollVote(data) {
+        return data.keys().hasAll(['pollId', 'parentUid', 'optionIndex', 'optionLabel', 'createdAt']) &&
+          data.keys().hasOnly(['pollId', 'parentUid', 'optionIndex', 'optionLabel', 'createdAt']) &&
+          isValidId(data.pollId) &&
+          isValidId(data.parentUid) &&
+          data.optionIndex is int && data.optionIndex >= 0 && data.optionIndex < 8 &&
+          data.optionLabel is string && data.optionLabel.size() >= 1 && data.optionLabel.size() <= 120 &&
+          data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(voteId) && (
+        isBootstrappedAdmin() ||
+        (
+          isEmailVerified() && (
+            (resource == null && voteId.matches('^.*_' + request.auth.uid + '$')) ||
+            (resource != null && existing().parentUid == request.auth.uid)
+          )
+        )
+      );
+      allow list: if isBootstrappedAdmin() || (
+        isEmailVerified() && existing().parentUid == request.auth.uid
+      );
+      allow create: if isValidId(voteId) && isEmailVerified() && isValidLitbangPollVote(incoming()) &&
+        incoming().parentUid == request.auth.uid &&
+        voteId == incoming().pollId + '_' + request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'orangtua' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'verified' &&
+        exists(/databases/$(database)/documents/litbang_polls/$(incoming().pollId)) &&
+        get(/databases/$(database)/documents/litbang_polls/$(incoming().pollId)).data.active == true &&
+        incoming().optionIndex < get(/databases/$(database)/documents/litbang_polls/$(incoming().pollId)).data.options.size() &&
+        getAfter(/databases/$(database)/documents/litbang_polls/$(incoming().pollId)).data.totalVotes ==
+          get(/databases/$(database)/documents/litbang_polls/$(incoming().pollId)).data.totalVotes + 1;
+      allow update: if false;
+      allow delete: if isValidId(voteId) && isBootstrappedAdmin();
+    }
   }
 }

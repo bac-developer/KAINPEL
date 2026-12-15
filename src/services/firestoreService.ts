@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -48,6 +49,8 @@ import {
   DailyAssessment,
   EmailInvite,
   LitbangCategory,
+  LitbangPoll,
+  LitbangPollVote,
   LitbangSubmission,
   RubricConfig,
   Student,
@@ -3012,5 +3015,258 @@ export async function superAdminDeleteLitbangSubmission(params: {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+// Litbang Polling (Created by Superadmin, Voted by Orang Tua, Chart Visible to All Users)
+export async function superAdminCreateLitbangPoll(params: {
+  adminProfile: UserProfile;
+  title: string;
+  description?: string;
+  options: string[];
+}) {
+  if (!isBootstrappedAdminEmail(params.adminProfile.email)) {
+    throw new Error('Hanya Superadmin yang dapat membuat polling Litbang.');
+  }
+  const cleanTitle = clampStr(params.title, VALIDATION_LIMITS.POLL_TITLE_MAX);
+  const cleanDesc = clampStr(params.description, VALIDATION_LIMITS.POLL_DESC_MAX);
+  const cleanOptions = params.options
+    .map((opt) => clampStr(opt, VALIDATION_LIMITS.POLL_OPTION_MAX))
+    .filter(Boolean)
+    .slice(0, 8);
+
+  if (cleanTitle.length < 3) {
+    throw new Error('Judul/pertanyaan polling minimal 3 karakter.');
+  }
+  if (cleanOptions.length < 2) {
+    throw new Error('Polling wajib memiliki minimal 2 pilihan jawaban.');
+  }
+
+  const pollId = sanitizeId(`poll_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `litbang_polls/${pollId}`;
+  const zeroCounts = cleanOptions.map(() => 0);
+
+  try {
+    await setDoc(doc(db, 'litbang_polls', pollId), {
+      id: pollId,
+      title: cleanTitle,
+      description: cleanDesc,
+      options: cleanOptions,
+      voteCounts: zeroCounts,
+      totalVotes: 0,
+      active: true,
+      createdByUid: sanitizeId(params.adminProfile.uid),
+      createdByName:
+        clampStr(params.adminProfile.fullName, VALIDATION_LIMITS.NAME_MAX) || 'Superadmin Sekolah',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await logActivity({
+      actorUid: params.adminProfile.uid,
+      actorName: params.adminProfile.fullName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: 'LITBANG_POLL_CREATED',
+      targetType: 'litbang_poll',
+      targetId: pollId,
+      summary: `Superadmin membuat polling Litbang "${cleanTitle}" (${cleanOptions.length} pilihan).`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function superAdminToggleLitbangPollActive(params: {
+  adminProfile: UserProfile;
+  poll: LitbangPoll;
+  active: boolean;
+}) {
+  if (!isBootstrappedAdminEmail(params.adminProfile.email)) {
+    throw new Error('Hanya Superadmin yang dapat mengubah status polling.');
+  }
+  const pollId = sanitizeId(params.poll.id);
+  const path = `litbang_polls/${pollId}`;
+  try {
+    await updateDoc(doc(db, 'litbang_polls', pollId), {
+      active: params.active,
+      updatedAt: serverTimestamp(),
+    });
+
+    await logActivity({
+      actorUid: params.adminProfile.uid,
+      actorName: params.adminProfile.fullName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: params.active ? 'LITBANG_POLL_REOPENED' : 'LITBANG_POLL_CLOSED',
+      targetType: 'litbang_poll',
+      targetId: pollId,
+      summary: `Superadmin ${params.active ? 'membuka kembali' : 'menutup'} polling "${params.poll.title}".`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function superAdminDeleteLitbangPoll(params: {
+  adminProfile: UserProfile;
+  poll: LitbangPoll;
+}) {
+  if (!isBootstrappedAdminEmail(params.adminProfile.email)) {
+    throw new Error('Hanya Superadmin yang dapat menghapus polling.');
+  }
+  const pollId = sanitizeId(params.poll.id);
+  const path = `litbang_polls/${pollId}`;
+  try {
+    const votesSnap = await getDocs(
+      query(collection(db, 'litbang_poll_votes'), where('pollId', '==', pollId))
+    );
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    votesSnap.forEach((vDoc) => {
+      ops.push((batch) => batch.delete(vDoc.ref));
+    });
+    ops.push((batch) => batch.delete(doc(db, 'litbang_polls', pollId)));
+    await commitBatchOps(ops);
+
+    await logActivity({
+      actorUid: params.adminProfile.uid,
+      actorName: params.adminProfile.fullName,
+      actorRole: 'admin',
+      actorClass: '',
+      actionType: 'LITBANG_POLL_DELETED',
+      targetType: 'litbang_poll',
+      targetId: pollId,
+      summary: `Superadmin menghapus polling "${params.poll.title}".`,
+      severity: 'warning',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function castLitbangPollVote(params: {
+  profile: UserProfile;
+  pollId: string;
+  optionIndex: number;
+}) {
+  if (params.profile.role !== 'orangtua' || params.profile.status !== 'verified') {
+    throw new Error('Hanya akun Orang Tua/Wali yang terverifikasi yang dapat memilih polling.');
+  }
+  const cleanPollId = sanitizeId(params.pollId);
+  const cleanUid = sanitizeId(params.profile.uid);
+  const voteId = sanitizeId(`${cleanPollId}_${cleanUid}`);
+  const pollRef = doc(db, 'litbang_polls', cleanPollId);
+  const voteRef = doc(db, 'litbang_poll_votes', voteId);
+
+  let chosenOptionLabel = '';
+  let pollTitle = '';
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const [pollSnap, existingVoteSnap] = await Promise.all([
+        tx.get(pollRef),
+        tx.get(voteRef),
+      ]);
+
+      if (!pollSnap.exists()) {
+        throw new Error('Polling tidak ditemukan atau sudah dihapus.');
+      }
+      if (existingVoteSnap.exists()) {
+        throw new Error('Anda sudah memberikan suara pada polling ini.');
+      }
+
+      const pollData = pollSnap.data() as LitbangPoll;
+      if (!pollData.active) {
+        throw new Error('Polling ini sudah ditutup oleh Superadmin.');
+      }
+      if (
+        !Number.isInteger(params.optionIndex) ||
+        params.optionIndex < 0 ||
+        params.optionIndex >= pollData.options.length
+      ) {
+        throw new Error('Pilihan polling tidak valid.');
+      }
+
+      chosenOptionLabel = clampStr(
+        pollData.options[params.optionIndex],
+        VALIDATION_LIMITS.POLL_OPTION_MAX
+      );
+      pollTitle = pollData.title;
+
+      const currentCounts = Array.isArray(pollData.voteCounts)
+        ? pollData.voteCounts.map((c) => Number(c) || 0)
+        : pollData.options.map(() => 0);
+      const nextCounts = currentCounts.map((count, idx) =>
+        idx === params.optionIndex ? count + 1 : count
+      );
+      const nextTotal = (Number(pollData.totalVotes) || 0) + 1;
+
+      tx.set(voteRef, {
+        pollId: cleanPollId,
+        parentUid: cleanUid,
+        optionIndex: params.optionIndex,
+        optionLabel: chosenOptionLabel,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.update(pollRef, {
+        voteCounts: nextCounts,
+        totalVotes: nextTotal,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await logActivity({
+      actorUid: cleanUid,
+      actorName: params.profile.fullName,
+      actorRole: 'orangtua',
+      actorClass: params.profile.assignedClasses[0] || '',
+      actionType: 'LITBANG_POLL_VOTED',
+      targetType: 'litbang_poll',
+      targetId: cleanPollId,
+      summary: `${params.profile.fullName} berpartisipasi pada polling "${pollTitle}" (${chosenOptionLabel}).`,
+    });
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('sudah memberikan suara') ||
+        err.message.includes('sudah ditutup') ||
+        err.message.includes('tidak ditemukan') ||
+        err.message.includes('tidak valid') ||
+        err.message.includes('Hanya akun'))
+    ) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `litbang_polls/${cleanPollId}`);
+  }
+}
+
+export function subscribeLitbangPolls(cb: (polls: LitbangPoll[]) => void) {
+  const q = query(collection(db, 'litbang_polls'), orderBy('createdAt', 'desc'), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(snap.docs.map((d) => ({ ...(d.data() as LitbangPoll), id: d.id })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'litbang_polls')
+  );
+}
+
+export function subscribeMyLitbangPollVotes(
+  parentUid: string,
+  cb: (votes: LitbangPollVote[]) => void
+) {
+  const q = query(
+    collection(db, 'litbang_poll_votes'),
+    where('parentUid', '==', parentUid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(snap.docs.map((d) => ({ ...(d.data() as LitbangPollVote), id: d.id })));
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'litbang_poll_votes')
+  );
+}
+
 
 

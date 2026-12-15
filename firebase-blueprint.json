@@ -391,6 +391,50 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LitbangPoll": {
+      "title": "LitbangPoll",
+      "description": "School-wide Litbang poll created by Superadmin, voted on by verified parents, and visualized for all users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "options": { "type": "array" },
+        "voteCounts": { "type": "array" },
+        "totalVotes": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "options",
+        "voteCounts",
+        "totalVotes",
+        "active",
+        "createdByUid",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LitbangPollVote": {
+      "title": "LitbangPollVote",
+      "description": "Per-parent deterministic uniqueness lock ensuring 1 vote per parent per Litbang poll.",
+      "type": "object",
+      "properties": {
+        "pollId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "optionIndex": { "type": "number" },
+        "optionLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pollId", "parentUid", "optionIndex", "optionLabel", "createdAt"]
     }
   },
   "firestore": {
@@ -449,6 +493,14 @@
     "/litbang_submissions/{litbangId}": {
       "schema": { "$ref": "#/entities/LitbangSubmission" },
       "description": "Parent Litbang (suggestions and feedback) submissions locked to once per semester per parent."
+    },
+    "/litbang_polls/{pollId}": {
+      "schema": { "$ref": "#/entities/LitbangPoll" },
+      "description": "Litbang polls created by Superadmin with aggregate vote counts readable by all verified users."
+    },
+    "/litbang_poll_votes/{voteId}": {
+      "schema": { "$ref": "#/entities/LitbangPollVote" },
+      "description": "Deterministic parent vote lock documents ({pollId}_{parentUid}) enforcing 1 vote per parent per poll."
     }
   }
 }
