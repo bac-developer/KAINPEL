@@ -1111,6 +1111,7 @@ export async function adminVerifyOrUpdateUser(params: {
   newStudentName: string;
   newRelationship: string;
   newNipOrId: string;
+  newPhone?: string;
   rejectionReason: string;
   allUsers: UserProfile[];
   existingStudents: Student[];
@@ -1122,7 +1123,7 @@ export async function adminVerifyOrUpdateUser(params: {
       ? sanitizeId(params.targetStudentId)
       : params.targetUser.requestedStudentId || '';
 
-    await updateDoc(doc(db, 'users', params.targetUser.uid), {
+    const updatePayload: Record<string, unknown> = {
       fullName: clampStr(params.newFullName, VALIDATION_LIMITS.NAME_MAX),
       role: params.newRole,
       status: params.newStatus,
@@ -1135,7 +1136,12 @@ export async function adminVerifyOrUpdateUser(params: {
       rejectionReason: clampStr(params.rejectionReason, VALIDATION_LIMITS.REASON_MAX),
       verifiedBy: params.newStatus === 'verified' ? params.adminUid : params.targetUser.verifiedBy,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (params.newPhone !== undefined) {
+      updatePayload.phone = clampStr(params.newPhone, VALIDATION_LIMITS.PHONE_MAX);
+    }
+
+    await updateDoc(doc(db, 'users', params.targetUser.uid), updatePayload);
 
     if (params.newRole === 'admin' && params.newStatus === 'verified') {
       await setDoc(doc(db, 'admins', params.targetUser.uid), {
@@ -1311,6 +1317,7 @@ export async function adminCreateUser(params: {
   studentName: string;
   relationship: string;
   nipOrId: string;
+  phone?: string;
   allUsers: UserProfile[];
   existingStudents: Student[];
 }) {
@@ -1360,6 +1367,7 @@ export async function adminCreateUser(params: {
       : params.role === 'admin'
       ? clampStr(params.nipOrId || 'ADMIN', VALIDATION_LIMITS.NIP_MAX)
       : '';
+  const cleanPhone = clampStr(params.phone || '', VALIDATION_LIMITS.PHONE_MAX);
 
   try {
     const newUserPayload = {
@@ -1375,6 +1383,7 @@ export async function adminCreateUser(params: {
       requestedStudentName: cleanStudentName,
       relationship: cleanRelationship,
       nipOrId: cleanNip,
+      phone: cleanPhone,
       rejectionReason: '',
       verifiedBy: params.status === 'verified' ? params.adminUid : '',
     };
@@ -1780,6 +1789,7 @@ export async function adminSaveStudent(params: {
   studentId?: string;
   studentName: string;
   studentNumber: string;
+  nisn?: string;
   classId: string;
   previousClassId?: string;
   parentUid: string;
@@ -1801,11 +1811,14 @@ export async function adminSaveStudent(params: {
       ? ((existingSnap.data() as Student).classId || params.previousClassId)
       : params.previousClassId;
 
+    const cleanNisn = clampStr(params.nisn || '', VALIDATION_LIMITS.STUDENT_NUM_MAX);
+
     if (existingSnap.exists()) {
       const prevStudent = existingSnap.data() as Student;
       await updateDoc(doc(db, 'students', id), {
         studentName: clampStr(params.studentName, VALIDATION_LIMITS.NAME_MAX),
         studentNumber: clampStr(params.studentNumber, VALIDATION_LIMITS.STUDENT_NUM_MAX),
+        nisn: cleanNisn,
         classId: clampStr(params.classId, VALIDATION_LIMITS.CLASS_ID_MAX),
         parentUid: clampStr(params.parentUid, VALIDATION_LIMITS.ID_MAX),
         parentName: clampStr(params.parentName, VALIDATION_LIMITS.NAME_MAX),
@@ -1830,6 +1843,7 @@ export async function adminSaveStudent(params: {
         id,
         studentName: clampStr(params.studentName, VALIDATION_LIMITS.NAME_MAX),
         studentNumber: clampStr(params.studentNumber, VALIDATION_LIMITS.STUDENT_NUM_MAX),
+        nisn: cleanNisn,
         classId: clampStr(params.classId, VALIDATION_LIMITS.CLASS_ID_MAX),
         parentUid: clampStr(params.parentUid, VALIDATION_LIMITS.ID_MAX),
         parentName: clampStr(params.parentName, VALIDATION_LIMITS.NAME_MAX),
@@ -1889,6 +1903,7 @@ export async function adminSaveStudent(params: {
 export interface BulkImportStudentRow {
   studentName: string;
   studentNumber: string;
+  nisn?: string;
   classId: string;
   parentName: string;
   relationship: string;
@@ -1929,6 +1944,7 @@ export async function adminBulkImportStudents(params: {
       const cleanName = clampStr(row.studentName, VALIDATION_LIMITS.NAME_MAX);
       const cleanClass = normalizeClassId(row.classId);
       const cleanNum = clampStr(row.studentNumber, VALIDATION_LIMITS.STUDENT_NUM_MAX);
+      const cleanNisn = clampStr(row.nisn || '', VALIDATION_LIMITS.STUDENT_NUM_MAX);
       const cleanParentName = clampStr(row.parentName, VALIDATION_LIMITS.NAME_MAX);
       const cleanRel = clampStr(row.relationship || 'Orang Tua/Wali', VALIDATION_LIMITS.RELATIONSHIP_MAX);
 
@@ -1954,11 +1970,13 @@ export async function adminBulkImportStudents(params: {
         const nextParentName = cleanParentName || existingStu.parentName || 'Belum Terhubung';
         const nextRel = row.relationship ? cleanRel : existingStu.relationship || 'Orang Tua/Wali';
         const nextNum = cleanNum || existingStu.studentNumber || '';
+        const nextNisn = cleanNisn || existingStu.nisn || '';
 
         ops.push((batch) => {
           batch.update(doc(db, 'students', existingStu.id), {
             studentName: cleanName,
             studentNumber: nextNum,
+            nisn: nextNisn,
             classId: cleanClass,
             parentName: nextParentName,
             relationship: nextRel,
@@ -1972,6 +1990,7 @@ export async function adminBulkImportStudents(params: {
           ...existingStu,
           studentName: cleanName,
           studentNumber: nextNum,
+          nisn: nextNisn,
           parentName: nextParentName,
           relationship: nextRel,
           teacherUids,
@@ -1990,6 +2009,7 @@ export async function adminBulkImportStudents(params: {
             id: newId,
             studentName: cleanName,
             studentNumber: cleanNum,
+            nisn: cleanNisn,
             classId: cleanClass,
             parentUid: '',
             parentName: finalParentName,
@@ -2005,6 +2025,7 @@ export async function adminBulkImportStudents(params: {
           id: newId,
           studentName: cleanName,
           studentNumber: cleanNum,
+          nisn: cleanNisn,
           classId: cleanClass,
           parentUid: '',
           parentName: finalParentName,

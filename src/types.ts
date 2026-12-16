@@ -101,6 +101,7 @@ export interface Student {
   id: string;
   studentName: string;
   studentNumber: string;
+  nisn?: string;
   classId: string;
   parentUid: string;
   parentName: string;

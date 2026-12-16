@@ -130,6 +130,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editStudentName, setEditStudentName] = useState('');
   const [editRelationship, setEditRelationship] = useState('');
   const [editNipOrId, setEditNipOrId] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editRejectionReason, setEditRejectionReason] = useState('');
   const [savingUser, setSavingUser] = useState(false);
 
@@ -144,6 +145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [newStudentName, setNewStudentName] = useState('');
   const [newRelationship, setNewRelationship] = useState('Orang Tua/Wali');
   const [newNipOrId, setNewNipOrId] = useState('');
+  const [newPhone, setNewPhone] = useState('');
   const [addUserError, setAddUserError] = useState('');
   const [creatingUser, setCreatingUser] = useState(false);
 
@@ -160,6 +162,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [stuName, setStuName] = useState('');
   const [stuNumber, setStuNumber] = useState('');
+  const [stuNisn, setStuNisn] = useState('');
   const [stuClass, setStuClass] = useState('1.1');
   const [stuParentUid, setStuParentUid] = useState('');
   const [stuParentName, setStuParentName] = useState('');
@@ -396,8 +399,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const filteredStudents = useMemo(() => {
     return students
       .filter((s) => studentClassFilter === 'ALL' || s.classId === studentClassFilter)
-      .sort((a, b) => a.classId.localeCompare(b.classId) || a.studentName.localeCompare(b.studentName));
+      .sort(
+        (a, b) =>
+          compareClassIds(a.classId, b.classId) ||
+          a.studentName.localeCompare(b.studentName, 'id')
+      );
   }, [students, studentClassFilter]);
+
+  const userByUidMap = useMemo(() => {
+    const map = new Map<string, UserProfile>();
+    for (const u of users) {
+      map.set(u.uid, u);
+    }
+    return map;
+  }, [users]);
+
+  const findLinkedParentForStudent = (s: Student): UserProfile | undefined => {
+    if (s.parentUid && userByUidMap.has(s.parentUid)) {
+      return userByUidMap.get(s.parentUid);
+    }
+    return users.find((u) => isParentUser(u) && u.requestedStudentId === s.id);
+  };
+
+  const completeStudentExportSummary = useMemo(() => {
+    let linkedParents = 0;
+    let withNisOrNisn = 0;
+    let withPhone = 0;
+    for (const s of filteredStudents) {
+      const parentUser =
+        (s.parentUid && userByUidMap.get(s.parentUid)) ||
+        users.find((u) => isParentUser(u) && u.requestedStudentId === s.id);
+      if (parentUser || s.parentUid) linkedParents++;
+      if ((s.studentNumber && s.studentNumber.trim()) || (s.nisn && s.nisn.trim())) {
+        withNisOrNisn++;
+      }
+      if (parentUser?.phone && parentUser.phone.trim()) {
+        withPhone++;
+      }
+    }
+    return {
+      total: filteredStudents.length,
+      linkedParents,
+      withNisOrNisn,
+      withPhone,
+    };
+  }, [filteredStudents, userByUidMap, users]);
 
   const filteredAssessments = useMemo(() => {
     return assessments
@@ -435,6 +481,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setEditStudentName(preLinkedStudent?.studentName || u.requestedStudentName);
     setEditRelationship(u.relationship || 'Orang Tua/Wali');
     setEditNipOrId(u.nipOrId || '');
+    setEditPhone(u.phone || '');
     setEditRejectionReason(u.rejectionReason || '');
   };
 
@@ -464,6 +511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         newStudentName: editStudentName,
         newRelationship: editRelationship,
         newNipOrId: editNipOrId,
+        newPhone: editPhone,
         rejectionReason: editStatus === 'rejected' ? editRejectionReason : '',
         allUsers: users,
         existingStudents: students,
@@ -487,6 +535,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setNewStudentName('');
     setNewRelationship('Orang Tua/Wali');
     setNewNipOrId('');
+    setNewPhone('');
     setAddUserError('');
     setAddUserModalOpen(true);
   };
@@ -517,6 +566,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         studentName: newStudentName,
         relationship: newRelationship,
         nipOrId: newNipOrId,
+        phone: newPhone,
         allUsers: users,
         existingStudents: students,
       });
@@ -560,6 +610,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setEditingStudent(stu || null);
     setStuName(stu?.studentName || '');
     setStuNumber(stu?.studentNumber || '');
+    setStuNisn(stu?.nisn || '');
     setStuClass(stu?.classId || '1.1');
     setStuParentUid(stu?.parentUid || '');
     setStuParentName(stu?.parentName || '');
@@ -577,6 +628,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         studentId: editingStudent?.id,
         studentName: stuName,
         studentNumber: stuNumber,
+        nisn: stuNisn,
         classId: stuClass,
         previousClassId: editingStudent?.classId,
         parentUid: stuParentUid,
@@ -609,32 +661,139 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const buildCompleteStudentExportRows = () => {
+    return filteredStudents.map((s, idx) => {
+      const parentUser = findLinkedParentForStudent(s);
+      const resolvedParentName =
+        parentUser?.fullName?.trim() ||
+        (s.parentName && s.parentName !== 'Belum Terhubung' ? s.parentName.trim() : '') ||
+        '-';
+      const resolvedEmail = parentUser?.email?.trim() || '-';
+      const resolvedPhone = parentUser?.phone?.trim() || '-';
+      return {
+        No: idx + 1,
+        Kelas: s.classId,
+        'Nama Siswa': s.studentName,
+        NIS: s.studentNumber?.trim() || '-',
+        NISN: s.nisn?.trim() || '-',
+        'Nama Orang Tua': resolvedParentName,
+        'Email Orang Tua': resolvedEmail,
+        'Nomor HP Orang Tua': resolvedPhone,
+        Hubungan: s.relationship?.trim() || '-',
+        'Status Akun Orang Tua': s.parentUid ? 'Terhubung' : 'Belum Terhubung',
+      };
+    });
+  };
+
+  const handleExportCompleteStudentsExcel = () => {
+    const rows = buildCompleteStudentExportRows();
+    if (rows.length === 0) return;
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 5 },
+      { wch: 8 },
+      { wch: 28 },
+      { wch: 16 },
+      { wch: 16 },
+      { wch: 28 },
+      { wch: 30 },
+      { wch: 20 },
+      { wch: 16 },
+      { wch: 18 },
+    ];
+
+    // Preserve leading zeroes for NIS (col index 3), NISN (col index 4), and Nomor HP (col index 7)
+    const textCols = [3, 4, 7];
+    for (let r = 1; r <= rows.length; r++) {
+      for (const c of textCols) {
+        const ref = XLSX.utils.encode_cell({ r, c });
+        if (ws[ref]) {
+          ws[ref].t = 's';
+          ws[ref].v = String(ws[ref].v ?? '-');
+          ws[ref].z = '@';
+        }
+      }
+    }
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa Lengkap');
+    const scopeTag =
+      studentClassFilter === 'ALL' ? 'Semua_Kelas' : `Kelas_${studentClassFilter}`;
+    const dateTag = getTodayIsoDate();
+    XLSX.writeFile(wb, `Data_Siswa_Lengkap_${scopeTag}_${dateTag}.xlsx`);
+    showToast(`Data siswa lengkap (${rows.length} siswa) berhasil diunduh dalam format Excel (.xlsx).`);
+  };
+
+  const handleExportCompleteStudentsCsv = () => {
+    const rows = buildCompleteStudentExportRows();
+    if (rows.length === 0) return;
+
+    const headers = Object.keys(rows[0]) as Array<keyof (typeof rows)[0]>;
+    const escapeCsv = (val: string | number): string => {
+      const str = String(val ?? '');
+      if (/[",\n\r]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const csvLines = [
+      headers.map((h) => escapeCsv(h)).join(','),
+      ...rows.map((row) => headers.map((h) => escapeCsv(row[h])).join(',')),
+    ];
+    const csvContent = `\uFEFF${csvLines.join('\r\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const scopeTag =
+      studentClassFilter === 'ALL' ? 'Semua_Kelas' : `Kelas_${studentClassFilter}`;
+    const dateTag = getTodayIsoDate();
+    link.href = url;
+    link.setAttribute('download', `Data_Siswa_Lengkap_${scopeTag}_${dateTag}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Data siswa lengkap (${rows.length} siswa) berhasil diunduh dalam format CSV (.csv).`);
+  };
+
   const handleDownloadExcelTemplate = () => {
     const sampleRows = [
       {
         Kelas: '1.1',
         'Nama Siswa': 'Yohanes Pratama',
-        'No Absen / NIS': '101',
+        NIS: '101',
+        NISN: '0154829101',
         'Nama Orang Tua (Opsional)': 'Budi Santoso',
         'Hubungan (Opsional)': 'Ayah',
       },
       {
         Kelas: '1.1',
         'Nama Siswa': 'Maria Clarissa',
-        'No Absen / NIS': '102',
+        NIS: '102',
+        NISN: '0154829102',
         'Nama Orang Tua (Opsional)': '',
         'Hubungan (Opsional)': '',
       },
       {
         Kelas: '3.2',
         'Nama Siswa': 'Andreas Nugroho',
-        'No Absen / NIS': '305',
+        NIS: '305',
+        NISN: '0134829305',
         'Nama Orang Tua (Opsional)': 'Siti Rahayu',
         'Hubungan (Opsional)': 'Ibu',
       },
     ];
     const ws = XLSX.utils.json_to_sheet(sampleRows);
-    ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 18 }, { wch: 26 }, { wch: 20 }];
+    ws['!cols'] = [
+      { wch: 10 },
+      { wch: 28 },
+      { wch: 14 },
+      { wch: 16 },
+      { wch: 26 },
+      { wch: 20 },
+    ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Daftar Siswa');
     XLSX.writeFile(wb, 'Template_Daftar_Siswa_SD_BOPKRI.xlsx');
@@ -696,13 +855,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           /nama\s*anak/i,
           /^nama$/i,
         ]);
-        const rawNum = pickCol(raw, [/nis/i, /absen/i, /^no\.?$/i, /nomor/i]);
+        const rawNisn = pickCol(raw, [/^nisn$/i, /nisn/i]);
+        const rawNum = pickCol(raw, [/^nis$/i, /no\.?\s*absen/i, /nis\s*\/\s*absen/i, /absen/i, /^no\.?$/i]);
         const rawParent = pickCol(raw, [/orang\s*tua/i, /ortu/i, /wali/i]);
         const rawRel = pickCol(raw, [/hubungan/i, /relasi/i]);
 
         const classId = normalizeClassId(rawClass);
         const studentName = rawName.trim().slice(0, 120);
         const studentNumber = rawNum.trim().slice(0, 30);
+        const nisn = rawNisn.trim().slice(0, 30);
         const parentName = rawParent.trim().slice(0, 120);
         const relationship = rawRel.trim().slice(0, 40) || 'Orang Tua/Wali';
 
@@ -740,6 +901,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           classId,
           studentName,
           studentNumber,
+          nisn,
           parentName,
           relationship,
           status,
@@ -1423,6 +1585,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* TAB 3: STUDENTS & CLASSES */}
       {activeTab === 'students' && (
         <div className="space-y-6">
+          {isSuperAdmin && (
+            <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <span>Hak Akses Superadmin</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Filter:{' '}
+                    <strong className="text-slate-800">
+                      {studentClassFilter === 'ALL'
+                        ? 'Semua Kelas'
+                        : `Kelas ${studentClassFilter}`}
+                    </strong>
+                  </span>
+                </div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Unduh Data Siswa Lengkap
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Ekspor berisi <strong>Nama Siswa</strong>, <strong>NIS</strong>,{' '}
+                  <strong>NISN</strong>, <strong>Nama Orang Tua</strong>,{' '}
+                  <strong>Email Orang Tua</strong>, dan{' '}
+                  <strong>Nomor HP Orang Tua</strong>.
+                </p>
+                <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-600">
+                  <span>
+                    Total Siswa:{' '}
+                    <strong className="font-mono text-slate-900 tabular-nums">
+                      {completeStudentExportSummary.total}
+                    </strong>
+                  </span>
+                  <span>
+                    Terhubung Akun Ortu:{' '}
+                    <strong className="font-mono text-emerald-700 tabular-nums">
+                      {completeStudentExportSummary.linkedParents}
+                    </strong>
+                  </span>
+                  <span>
+                    Kontak HP Terisi:{' '}
+                    <strong className="font-mono text-[#1B365D] tabular-nums">
+                      {completeStudentExportSummary.withPhone}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportCompleteStudentsExcel}
+                  disabled={filteredStudents.length === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] transition-colors disabled:opacity-45 whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>Download Excel (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCompleteStudentsCsv}
+                  disabled={filteredStudents.length === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#1B365D] bg-white border border-[#1B365D] rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-45 whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download CSV (.csv)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -1483,8 +1714,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                       <th className="py-2.5 px-4">Kelas</th>
-                      <th className="py-2.5 px-4">Nama Siswa</th>
-                      <th className="py-2.5 px-4">Orang Tua / Wali</th>
+                      <th className="py-2.5 px-4">Nama Siswa · NIS / NISN</th>
+                      <th className="py-2.5 px-4">Orang Tua / Wali & Kontak</th>
                       <th className="py-2.5 px-4">Guru Kelas Terhubung</th>
                       <th className="py-2.5 px-4 text-right">Aksi</th>
                     </tr>
@@ -1492,21 +1723,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <tbody className="divide-y divide-slate-200 text-xs">
                     {filteredStudents.map((s) => {
                       const clsObj = classList.find((c) => c.id === s.classId);
+                      const parentUser = findLinkedParentForStudent(s);
+                      const displayParentName =
+                        parentUser?.fullName?.trim() || s.parentName;
                       return (
                         <tr key={s.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-4 font-mono font-semibold text-[#1B365D]">
+                          <td className="py-3 px-4 font-mono font-semibold text-[#1B365D] whitespace-nowrap">
                             Kelas {s.classId}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-slate-900">
-                            {s.studentName}
-                            {s.studentNumber && (
-                              <span className="ml-2 font-mono font-normal text-slate-500">
-                                #{s.studentNumber}
-                              </span>
+                          <td className="py-3 px-4">
+                            <p className="font-semibold text-slate-900">{s.studentName}</p>
+                            {(s.studentNumber || s.nisn) && (
+                              <p className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                                {s.studentNumber ? `NIS: ${s.studentNumber}` : ''}
+                                {s.studentNumber && s.nisn ? ' · ' : ''}
+                                {s.nisn ? `NISN: ${s.nisn}` : ''}
+                              </p>
                             )}
                           </td>
                           <td className="py-3 px-4 text-slate-700">
-                            {s.parentName} · <span className="text-slate-500">{s.relationship}</span>
+                            <p>
+                              <span className="font-medium text-slate-900">
+                                {displayParentName}
+                              </span>{' '}
+                              · <span className="text-slate-500">{s.relationship}</span>
+                            </p>
+                            {parentUser && (
+                              <p className="text-[11px] font-mono text-slate-500 mt-0.5 tabular-nums">
+                                {parentUser.email}
+                                {parentUser.phone ? ` · ${parentUser.phone}` : ''}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-slate-600">
                             {clsObj && clsObj.teacherNames.length > 0
@@ -2426,6 +2673,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               )}
 
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Nomor HP / WhatsApp (opsional)
+                </label>
+                <input
+                  type="tel"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  maxLength={30}
+                  placeholder="Contoh: 081234567890"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+
               {editStatus === 'rejected' && (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -2678,6 +2939,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 );
               })()}
 
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Nomor HP / WhatsApp (opsional)
+                </label>
+                <input
+                  type="tel"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  maxLength={30}
+                  placeholder="Contoh: 081234567890"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+
               {newRole === 'kepala_sekolah' && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600">
                   Pengguna dengan peran Kepala Sekolah dapat memantau seluruh perkembangan nilai Kebopkrian setiap siswa per anak maupun per kelas secara real-time.
@@ -2739,7 +3014,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   required
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Kelas</label>
                   <select
@@ -2755,12 +3030,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">No. Absen / NIS</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">NIS / No. Absen</label>
                   <input
                     type="text"
                     value={stuNumber}
+                    maxLength={30}
                     onChange={(e) => setStuNumber(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    placeholder="Contoh: 101"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">NISN (opsional)</label>
+                  <input
+                    type="text"
+                    value={stuNisn}
+                    maxLength={30}
+                    onChange={(e) => setStuNisn(e.target.value)}
+                    placeholder="Contoh: 0154829101"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>
@@ -2971,7 +3259,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <p>
                   Wajib memiliki kolom <span className="font-mono font-semibold text-slate-800">Kelas</span> (contoh: 1.1, 3.2) dan{' '}
                   <span className="font-mono font-semibold text-slate-800">Nama Siswa</span>. Kolom opsional:{' '}
-                  <span className="font-mono">No Absen / NIS</span>, <span className="font-mono">Nama Orang Tua</span>,{' '}
+                  <span className="font-mono">NIS</span>, <span className="font-mono">NISN</span>,{' '}
+                  <span className="font-mono">Nama Orang Tua</span>,{' '}
                   <span className="font-mono">Hubungan</span>.
                 </p>
               </div>
@@ -3049,7 +3338,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <th className="py-2 px-3">Baris</th>
                           <th className="py-2 px-3">Kelas</th>
                           <th className="py-2 px-3">Nama Siswa</th>
-                          <th className="py-2 px-3">NIS / Absen</th>
+                          <th className="py-2 px-3">NIS / NISN</th>
                           <th className="py-2 px-3">Guru Kelas Otomatis</th>
                           <th className="py-2 px-3">Status</th>
                         </tr>
@@ -3081,6 +3370,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               </td>
                               <td className="py-2 px-3 font-mono text-slate-600">
                                 {row.studentNumber || '—'}
+                                {row.nisn ? ` / ${row.nisn}` : ''}
                               </td>
                               <td className="py-2 px-3 text-slate-600">{teacherLabel}</td>
                               <td className="py-2 px-3 font-semibold">

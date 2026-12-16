@@ -457,13 +457,14 @@ service cloud.firestore {
             'active', 'createdAt', 'updatedAt'
           ]) &&
           data.keys().hasOnly([
-            'id', 'studentName', 'studentNumber', 'classId',
+            'id', 'studentName', 'studentNumber', 'nisn', 'classId',
             'parentUid', 'parentName', 'relationship', 'teacherUids',
             'active', 'createdAt', 'updatedAt'
           ]) &&
           isValidId(data.id) &&
           data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120 &&
           data.studentNumber is string && data.studentNumber.size() <= 30 &&
+          (!('nisn' in data) || (data.nisn is string && data.nisn.size() <= 30)) &&
           isValidClassId(data.classId) &&
           data.parentUid is string && data.parentUid.size() <= 128 &&
           data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 120 &&
