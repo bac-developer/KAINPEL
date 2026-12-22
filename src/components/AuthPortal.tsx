@@ -850,6 +850,9 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     ? 'Guru Kelas baru akan melalui tahap pemilihan kelas dan verifikasi Admin Sekolah.'
                     : 'Gunakan email Google resmi yang terdaftar untuk akses Kepala Sekolah atau Admin.'}
                 </p>
+                <p className="text-[11px] text-slate-400 text-center leading-relaxed">
+                  Sesi login tersimpan permanen di perangkat ini hingga Anda memilih keluar. Untuk menggunakan perangkat lain, silakan login di perangkat tersebut.
+                </p>
               </div>
             </>
           ) : (

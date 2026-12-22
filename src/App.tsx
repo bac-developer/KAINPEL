@@ -7,7 +7,7 @@ import {
   User as FirebaseUser,
 } from 'firebase/auth';
 import { BookOpen, LayoutDashboard, LogOut, Megaphone, MessageSquarePlus, UserCog } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth, ensureLocalAuthPersistence, googleProvider } from './firebase';
 import {
   BOOTSTRAPPED_PRINCIPAL_EMAIL,
   DEFAULT_CATEGORIES,
@@ -98,36 +98,49 @@ function MainApp() {
   const [ackAnnKeys, setAckAnnKeys] = useState<string[]>([]);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const claimedAttemptedUidRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (user && user.emailVerified) {
-        const lowerEmail = (user.email || '').trim().toLowerCase();
-        if (isBootstrappedAdminEmail(lowerEmail)) {
-          await ensureAdminBootstrap({
-            uid: user.uid,
-            email: user.email,
-            displayName: user.displayName,
-          });
-        } else if (lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase()) {
-          await ensurePrincipalBootstrap({
-            uid: user.uid,
-            email: user.email,
-            displayName: user.displayName,
-          });
+    let active = true;
+    let unsub: (() => void) | undefined;
+
+    ensureLocalAuthPersistence().finally(() => {
+      if (!active) return;
+      unsub = onAuthStateChanged(auth, async (user) => {
+        setFirebaseUser(user);
+        setAuthReady(true);
+        if (user && user.emailVerified) {
+          const lowerEmail = (user.email || '').trim().toLowerCase();
+          if (isBootstrappedAdminEmail(lowerEmail)) {
+            await ensureAdminBootstrap({
+              uid: user.uid,
+              email: user.email,
+              displayName: user.displayName,
+            });
+          } else if (lowerEmail === BOOTSTRAPPED_PRINCIPAL_EMAIL.toLowerCase()) {
+            await ensurePrincipalBootstrap({
+              uid: user.uid,
+              email: user.email,
+              displayName: user.displayName,
+            });
+          }
         }
-      }
-      if (!user) {
-        claimedAttemptedUidRef.current = null;
-        setUserProfile(null);
-        setProfileModalOpen(false);
-        setProfileLoading(false);
-      }
+        if (!user) {
+          claimedAttemptedUidRef.current = null;
+          setUserProfile(null);
+          setProfileModalOpen(false);
+          setLogoutConfirmOpen(false);
+          setProfileLoading(false);
+        }
+      });
     });
-    return () => unsub();
+
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
   }, []);
 
   // Subscribe to public/authenticated metadata + own profile
@@ -323,6 +336,7 @@ function MainApp() {
     setAuthError('');
     setAuthLoading(true);
     try {
+      await ensureLocalAuthPersistence();
       const cred = await signInWithPopup(auth, googleProvider);
       await handleAfterSignIn(cred.user);
       return cred.user;
@@ -353,9 +367,15 @@ function MainApp() {
   };
 
   const handleLogout = async () => {
-    setActivePage('dashboard');
-    setProfileModalOpen(false);
-    await signOut(auth);
+    setLoggingOut(true);
+    try {
+      setActivePage('dashboard');
+      setProfileModalOpen(false);
+      setLogoutConfirmOpen(false);
+      await signOut(auth);
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   if (!authReady || (firebaseUser && profileLoading)) {
@@ -529,7 +549,7 @@ function MainApp() {
 
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => setLogoutConfirmOpen(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -641,6 +661,50 @@ function MainApp() {
         linkedStudents={userProfile.role === 'orangtua' ? students : []}
         onClose={() => setProfileModalOpen(false)}
       />
+
+      {logoutConfirmOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="logout-confirm-title"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-slate-100 text-[#1B365D] shrink-0">
+                <LogOut className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 id="logout-confirm-title" className="text-base font-bold text-slate-900">
+                  Keluar dari Perangkat Ini?
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Akun Anda tetap login secara permanen di perangkat ini selama Anda tidak memilih keluar. Jika Anda hanya ingin membuka aplikasi di perangkat lain, cukup login di perangkat tersebut tanpa keluar dari sini.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                Tetap Login
+              </button>
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1B365D] rounded-lg hover:bg-[#142847] disabled:opacity-50"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{loggingOut ? 'Keluar...' : 'Ya, Keluar'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

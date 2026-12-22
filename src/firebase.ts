@@ -1,11 +1,56 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+
+function createPersistentAuth(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    // Fallback if Auth was already initialized (e.g., module re-evaluation)
+    return getAuth(app);
+  }
+}
+
+export const auth = createPersistentAuth();
+
+let persistenceInitPromise: Promise<void> | null = null;
+
+/**
+ * Ensures Firebase Auth stays permanently persisted on this device/browser
+ * across tab closes, browser restarts, and device reboots.
+ * Other devices remain independent and require their own login.
+ */
+export function ensureLocalAuthPersistence(): Promise<void> {
+  if (!persistenceInitPromise) {
+    persistenceInitPromise = setPersistence(auth, indexedDBLocalPersistence)
+      .catch(() => setPersistence(auth, browserLocalPersistence))
+      .catch((err) => {
+        console.warn('Auth persistence fallback warning:', err);
+        persistenceInitPromise = null;
+      });
+  }
+  return persistenceInitPromise;
+}
+
+// Kick off persistence setup immediately on module load
+void ensureLocalAuthPersistence();
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
